@@ -95,7 +95,7 @@ async function processFeed(feed) {
       try {
         if (t.via === 'html') {
           const h = await traerPorHtml(feed, supabase, makeId);
-          if (h.items.length > 0 || h.existentes > 0) { parsed = { items: h.items }; via = 'html'; infoHtml = `lectura de portada: ${h.total} titulares · ${h.items.length} nuevos · ${h.existentes} ya guardados`; break; }
+          if (h.items.length > 0 || h.existentes > 0) { parsed = { items: h.items }; via = 'html'; infoHtml = `lectura de portada: ${h.total} titulares · ${h.items.length} nuevos · ${h.existentes} ya guardados` + (h.items[0] ? ` · fecha de la 1ª nota nueva: ${String(h.items[0].pubDate || 'sin fecha').slice(0, 25)}` : ''); break; }
           intentosFallidos.push('html: sin noticias');
           continue;
         }
@@ -117,6 +117,7 @@ async function processFeed(feed) {
 
     const items = (parsed.items || []).slice(0, 20);
     const noticias = [];
+    let antiguas = 0;
 
     for (const item of items) {
       const titulo = normalizarTitulo(item.title?.trim());
@@ -129,7 +130,7 @@ async function processFeed(feed) {
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
-      if (Date.now() - ts > 7 * 24 * 3600 * 1000) continue;            // más de 7 días: se borraría en la limpieza
+      if (Date.now() - ts > 7 * 24 * 3600 * 1000) { antiguas++; continue; }   // más de 7 días: se borraría en la limpieza
       const imgUrl = extractImage(item);
 
       const ciudad = detectCity(titulo, resumen, feed.ciudad_base);
@@ -162,7 +163,7 @@ async function processFeed(feed) {
     result.ok = true;
     result.count = noticias.length;
     result.via = via;
-    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, info: infoHtml, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
+    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, info: [infoHtml, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
     console.log(`  ✅ ${feed.name}: ${noticias.length} noticias${via !== 'directo' ? ` (vía ${via})` : ''}`);
   } catch (err) {
     result.error = err.message;

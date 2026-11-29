@@ -47,8 +47,15 @@ async function pagina_ciudad(ciudad, categoria, offset, limit) {
 
 app.get('/api/noticias', async (req, res) => {
   try {
-    const { ciudad, categoria, q, limit = 50, offset = 0 } = req.query;
+    const { ciudad, categoria, q, solo, limit = 50, offset = 0 } = req.query;
     const lim = Math.min(200, Math.max(1, parseInt(limit) || 50)), off = Math.max(0, parseInt(offset) || 0);
+
+    // solo=1 → únicamente noticias de esa ciudad (lo usan las tendencias de la ciudad)
+    if (ciudad && ciudad !== 'todas' && solo === '1' && !q) {
+      const r = await baseNoticias(categoria).eq('ciudad', ciudad).order('publicado_en', { ascending: false }).range(off, off + lim - 1);
+      if (r.error) return res.status(500).json({ ok: false, error: r.error.message });
+      return res.json({ ok: true, total: r.count, noticias: r.data || [], actualizado: new Date().toISOString() });
+    }
 
     if (ciudad && ciudad !== 'todas' && !q) {
       const r = await pagina_ciudad(ciudad, categoria, off, lim);
@@ -56,6 +63,7 @@ app.get('/api/noticias', async (req, res) => {
     }
 
     let query = baseNoticias(categoria).order('publicado_en', { ascending: false }).range(off, off + lim - 1);
+    if (ciudad && ciudad !== 'todas') query = query.eq('ciudad', ciudad);   // búsqueda dentro de la ciudad elegida
     if (q) {
       const qc = q.trim();
       query = query.or(
