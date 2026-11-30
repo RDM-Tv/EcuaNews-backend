@@ -65,8 +65,10 @@ function normalizarTitulo(t) {
 function rutaOk(feed, link) {
   let p = '';
   try { p = new URL(link).pathname; } catch (e) { return true; }
-  if (feed.ruta && !p.startsWith(feed.ruta)) return false;
-  if (feed.excluirRuta && p.startsWith(feed.excluirRuta)) return false;
+  const lista = v => (v == null ? [] : Array.isArray(v) ? v : [v]);
+  const incl = lista(feed.ruta), excl = lista(feed.excluirRuta);
+  if (incl.length && !incl.some(r => p.startsWith(r))) return false;
+  if (excl.some(r => p.startsWith(r))) return false;
   return true;
 }
 
