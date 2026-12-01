@@ -9,6 +9,7 @@ const { fetchAll, getEstado } = require('./fetcher');
 const { registrarRutas } = require('./push');
 const { registrarRutas: registrarStats } = require('./stats');
 const { registrarRutas: registrarShare } = require('./share');
+const { reclasificarTodo } = require('./reclasificar');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -47,7 +48,9 @@ async function pagina_ciudad(ciudad, categoria, offset, limit) {
 
 app.get('/api/noticias', async (req, res) => {
   try {
-    const { ciudad, categoria, q, solo, limit = 50, offset = 0 } = req.query;
+    const { categoria, q, solo, limit = 50, offset = 0 } = req.query;
+    // Internacional no pertenece a ninguna ciudad: se muestra completa sin importar la ciudad elegida
+    const ciudad = categoria === 'internacional' ? undefined : req.query.ciudad;
     const lim = Math.min(200, Math.max(1, parseInt(limit) || 50)), off = Math.max(0, parseInt(offset) || 0);
 
     // solo=1 → únicamente noticias de esa ciudad (lo usan las tendencias de la ciudad)
@@ -154,6 +157,14 @@ app.get('/api/config', (req, res) => {
   res.json({ ok: true, supabaseUrl: process.env.SUPABASE_URL || null, supabaseAnonKey: process.env.SUPABASE_ANON_KEY || null });
 });
 
+// GET /api/admin/reclasificar?token=ADMIN_TOKEN  — corrige noticias ya guardadas con el clasificador nuevo
+app.get('/api/admin/reclasificar', async (req, res) => {
+  const esperado = process.env.ADMIN_TOKEN || '';
+  if (!esperado) return res.status(503).json({ ok: false, error: 'ADMIN_TOKEN no está configurado en Render' });
+  if (String(req.query.token || req.headers['x-admin-token'] || '') !== esperado) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
+  res.json(await reclasificarTodo());
+});
+
 // GET /api/health
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, version: '1.0.0', uptime: Math.floor(process.uptime()) });
@@ -175,6 +186,7 @@ app.listen(PORT, () => {
   console.log(`\n🚀 EcuaNews API en puerto ${PORT}`);
   console.log(`⏰ Fetch cada ${INTERVAL} minutos`);
   fetchAll().catch(console.error);
+  setTimeout(() => reclasificarTodo().catch(console.error), 45000);   // corrige lo ya guardado (una vez por arranque)
 });
 
 module.exports = app;
