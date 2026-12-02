@@ -172,7 +172,7 @@ app.get('/api/config', (req, res) => {
 
 // GET /api/health
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: '3.0.0', uptime: Math.floor(process.uptime()) });
+  res.json({ ok: true, version: '3.0.0', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
 });
 
 // POST /api/fetch — actualizar ahora.

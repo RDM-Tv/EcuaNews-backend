@@ -10,7 +10,7 @@ function rolDe(k) {
   catch (e) { return /^sb_secret_/.test(String(k)) ? 'service_role' : null; }
 }
 
-const clave = String(process.env.SUPABASE_SERVICE_KEY || '').trim();
+const clave = String(process.env.SUPABASE_SERVICE_KEY || '').trim().replace(/^["']|["']$/g, '').replace(/\s+/g, '');   // sin comillas, espacios ni saltos de línea
 const usaServicio = !!clave && rolDe(clave) === 'service_role';
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -18,7 +18,14 @@ const supabase = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } }
 );
 
-if (usaServicio) console.log('🔐 Supabase: el servidor escribe con la clave service_role');
-else console.warn('⚠️  Supabase: el servidor escribe con la clave pública (anon). Pon SUPABASE_SERVICE_KEY (service_role) en Render y luego ejecuta supabase_seguridad.sql');
+// Diagnóstico visible en /api/health y en los registros de Render
+let diagnostico;
+if (usaServicio) diagnostico = 'service_role';
+else if (!clave) diagnostico = 'FALTA la variable SUPABASE_SERVICE_KEY en Render';
+else if (rolDe(clave) === 'anon') diagnostico = 'SUPABASE_SERVICE_KEY contiene la clave anon (publica): pega la service_role';
+else diagnostico = 'SUPABASE_SERVICE_KEY no se reconoce como service_role (revisa que este completa, sin comillas)';
 
-module.exports = { supabase, usaServicio };
+if (usaServicio) console.log('🔐 Supabase: el servidor escribe con la clave service_role');
+else console.warn(`⚠️  Supabase: el servidor escribe con la clave publica (anon). Motivo: ${diagnostico}`);
+
+module.exports = { supabase, usaServicio, diagnostico };

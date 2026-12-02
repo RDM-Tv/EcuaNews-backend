@@ -1,6 +1,6 @@
 // ─── IMÁGENES FALTANTES ─────────────────────────────────────────────────────
 // Muchos medios no incluyen la foto en su RSS. Aquí se abre la nota original, se lee la imagen de portada
-// (og:image / twitter:image) y se guarda. Cada ciclo completa hasta 30 noticias recientes sin imagen.
+// (og:image / twitter:image) y se guarda. Cada ciclo completa hasta 60 noticias recientes sin imagen.
 const axios = require('axios');
 const { supabase } = require('./db');
 
@@ -39,12 +39,12 @@ function extraerImagen(html, base) {
   return null;
 }
 
-async function completarImagenes(max = 30) {
+async function completarImagenes(max = 60) {
   try {
     const desde = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
     const { data, error } = await supabase.from('noticias').select('id,url')
       .is('img_url', null).neq('tipo', 'youtube').gte('publicado_en', desde)
-      .order('publicado_en', { ascending: false }).limit(120);
+      .order('publicado_en', { ascending: false }).limit(200);
     if (error) throw new Error(error.message);
     const cola = (data || []).filter(n => !probados.has(n.id) && hostPermitido(n.url)).slice(0, max);
     if (probados.size > 6000) probados.clear();

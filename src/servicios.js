@@ -20,22 +20,35 @@ async function ligaPartidos([slug, nombre]) {
   }).filter(p => p.local.nombre && p.visita.nombre);
 }
 
-let cache = { t: 0, d: null };
+// Respaldo: marcador general de ESPN del día (todas las ligas)
+async function respaldo() {
+  const r = await axios.get(`https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${ymd(new Date())}`, { timeout: 8000 });
+  return (r.data.events || []).map(e => {
+    const c = (e.competitions || [])[0] || {};
+    const eq = lado => { const x = (c.competitors || []).find(k => k.homeAway === lado) || {}; return { nombre: x.team?.displayName || '', escudo: x.team?.logo || '', goles: x.score != null ? String(x.score) : '' }; };
+    return { id: `all-${e.id}`, liga: e.league?.name || r.data.leagues?.[0]?.name || 'Fútbol', fecha: e.date, estado: e.status?.type?.state || 'pre', detalle: e.status?.type?.shortDetail || '', local: eq('home'), visita: eq('away') };
+  }).filter(p => p.local.nombre && p.visita.nombre);
+}
+
+let cache = { t: 0, d: null, motivos: [] };
 async function partidos() {
-  if (cache.d && Date.now() - cache.t < 60000) return cache.d;
+  if (cache.d && Date.now() - cache.t < 60000) return cache;
   const res = await Promise.allSettled(LIGAS.map(ligaPartidos));
-  const lista = res.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
-  if (!lista.length && res.every(r => r.status === 'rejected')) throw new Error('sin datos');
+  const motivos = res.map((r, i) => r.status === 'rejected' ? `${LIGAS[i][0]}: ${r.reason?.response?.status || r.reason?.code || r.reason?.message}` : null).filter(Boolean);
+  if (motivos.length) console.error('Deportes (ESPN):', motivos.join(' | '));
+  let lista = res.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
+  if (!lista.length) { try { lista = await respaldo(); } catch (e) { motivos.push('all: ' + (e.response?.status || e.code || e.message)); } }
+  if (!lista.length && motivos.length >= LIGAS.length) { const err = new Error('sin datos'); err.motivos = motivos; throw err; }
   const peso = { in: 0, pre: 1, post: 2 };
   lista.sort((a, b) => (peso[a.estado] ?? 1) - (peso[b.estado] ?? 1) || (a.estado === 'post' ? new Date(b.fecha) - new Date(a.fecha) : new Date(a.fecha) - new Date(b.fecha)));
-  cache = { t: Date.now(), d: lista.slice(0, 60) };
-  return cache.d;
+  cache = { t: Date.now(), d: lista.slice(0, 60), motivos };
+  return cache;
 }
 
 function registrarRutas(app) {
   app.get('/api/deportes', async (req, res) => {
-    try { res.set('Cache-Control', 'public, max-age=30').json({ ok: true, fuente: 'ESPN', partidos: await partidos() }); }
-    catch (e) { res.status(502).json({ ok: false, error: 'No se pudo obtener el marcador' }); }
+    try { const c = await partidos(); res.set('Cache-Control', 'public, max-age=30').json({ ok: true, fuente: 'ESPN', partidos: c.d, ligas_con_error: c.motivos }); }
+    catch (e) { res.status(502).json({ ok: false, error: 'No se pudo obtener el marcador', detalle: e.motivos || [e.message] }); }
   });
 
   app.get('/api/indicadores', async (req, res) => {
