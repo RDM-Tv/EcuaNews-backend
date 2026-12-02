@@ -4,43 +4,46 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const cron = require('node-cron');
-const { createClient } = require('@supabase/supabase-js');
-const { fetchAll, getEstado } = require('./fetcher');
+const { fetchAll, fetchEnCurso, getEstado } = require('./fetcher');
 const { registrarRutas } = require('./push');
 const { registrarRutas: registrarStats } = require('./stats');
 const { registrarRutas: registrarShare } = require('./share');
 const { reclasificarTodo } = require('./reclasificar');
+const { limitador, tokenAdminValido, CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const INTERVAL = 15; // cada 15 minutos, fijo
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-);
+const { supabase } = require('./db');
 
-app.set('trust proxy', true);
+app.set('trust proxy', 1);                       // Render pone UN proxy delante: así req.ip no se puede falsificar
+app.disable('x-powered-by');
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '20kb' }));         // cuerpos pequeños: nadie necesita enviar más
+app.use('/api', limitador({ nombre: 'api', max: 300, ms: 60000 }));   // 300 solicitudes por minuto por IP
 
-// GET /api/noticias
+// GET /api/noticias   (ciudad, categoria, q, solo, fuente, desde, limit, offset)
+// Orden estable: fecha y, si empatan, id (así la paginación no repite ni salta notas).
+const ORDEN = q => q.order('publicado_en', { ascending: false }).order('id', { ascending: true });
 // Consulta base de noticias (sin enlaces de redirección de Google)
-const baseNoticias = (categoria) => {
+const baseNoticias = (categoria, f = {}) => {
   let q = supabase.from('noticias').select('*', { count: 'exact' }).not('url', 'ilike', '%news.google.com%');
-  if (categoria && categoria !== 'todas') q = q.eq('categoria', categoria);
+  if (categoria) q = q.eq('categoria', categoria);
+  if (f.fuente) q = q.eq('fuente_id', f.fuente);
+  if (f.desde) q = q.gte('publicado_en', f.desde);
   return q;
 };
 
 // Al elegir una ciudad: PRIMERO las noticias de esa ciudad (de la más reciente a la más antigua)
 // y, después, las nacionales. Así las notas locales no quedan enterradas bajo las del país.
-async function pagina_ciudad(ciudad, categoria, offset, limit) {
-  const L = await baseNoticias(categoria).eq('ciudad', ciudad).order('publicado_en', { ascending: false }).range(offset, offset + limit - 1);
+async function pagina_ciudad(ciudad, categoria, offset, limit, f) {
+  const L = await ORDEN(baseNoticias(categoria, f).eq('ciudad', ciudad)).range(offset, offset + limit - 1);
   if (L.error) throw new Error(L.error.message);
   const locales = L.count || 0;
   let filas = L.data || [];
-  const N = await baseNoticias(categoria).eq('ciudad', 'nacional').order('publicado_en', { ascending: false })
-    .range(filas.length < limit ? Math.max(0, offset - locales) : 0, filas.length < limit ? Math.max(0, offset - locales) + (limit - filas.length) - 1 : 0);
+  const ini = filas.length < limit ? Math.max(0, offset - locales) : 0;
+  const N = await ORDEN(baseNoticias(categoria, f).eq('ciudad', 'nacional')).range(ini, ini + (filas.length < limit ? limit - filas.length : 1) - 1);
   if (N.error) throw new Error(N.error.message);
   if (filas.length < limit) filas = filas.concat(N.data || []);
   return { filas, total: locales + (N.count || 0), locales };
@@ -48,44 +51,49 @@ async function pagina_ciudad(ciudad, categoria, offset, limit) {
 
 app.get('/api/noticias', async (req, res) => {
   try {
-    const { categoria, q, solo, limit = 50, offset = 0 } = req.query;
+    const catIn = String(req.query.categoria || '');
+    const categoria = catIn && catIn !== 'todas' ? (CATEGORIAS.has(catIn) ? catIn : null) : '';
+    if (categoria === null) return res.status(400).json({ ok: false, error: 'Categoría inválida' });
     // Internacional no pertenece a ninguna ciudad: se muestra completa sin importar la ciudad elegida
-    const ciudad = categoria === 'internacional' ? undefined : req.query.ciudad;
-    const lim = Math.min(200, Math.max(1, parseInt(limit) || 50)), off = Math.max(0, parseInt(offset) || 0);
+    const ciudadIn = categoria === 'internacional' ? '' : String(req.query.ciudad || '');
+    const ciudad = ciudadIn && ciudadIn !== 'todas' ? (CIUDADES.has(ciudadIn) ? ciudadIn : null) : '';
+    if (ciudad === null) return res.status(400).json({ ok: false, error: 'Ciudad inválida' });
+    const q = limpiarBusqueda(req.query.q);
+    const solo = req.query.solo === '1';
+    const lim = entero(req.query.limit, 50, 1, 250), off = entero(req.query.offset, 0, 0, 20000);
+    const horas = entero(req.query.desde, 0, 0, 168);        // "desde" = últimas N horas
+    const f = { fuente: idFuente(req.query.fuente), desde: horas ? new Date(Date.now() - horas * 3600000).toISOString() : '' };
 
     // solo=1 → únicamente noticias de esa ciudad (lo usan las tendencias de la ciudad)
-    if (ciudad && ciudad !== 'todas' && solo === '1' && !q) {
-      const r = await baseNoticias(categoria).eq('ciudad', ciudad).order('publicado_en', { ascending: false }).range(off, off + lim - 1);
-      if (r.error) return res.status(500).json({ ok: false, error: r.error.message });
+    if (ciudad && solo && !q) {
+      const r = await ORDEN(baseNoticias(categoria, f).eq('ciudad', ciudad)).range(off, off + lim - 1);
+      if (r.error) return res.status(500).json({ ok: false, error: 'Error al consultar' });
       return res.json({ ok: true, total: r.count, noticias: r.data || [], actualizado: new Date().toISOString() });
     }
-
-    if (ciudad && ciudad !== 'todas' && !q) {
-      const r = await pagina_ciudad(ciudad, categoria, off, lim);
+    if (ciudad && !q) {
+      const r = await pagina_ciudad(ciudad, categoria, off, lim, f);
       return res.json({ ok: true, total: r.total, locales: r.locales, noticias: r.filas, actualizado: new Date().toISOString() });
     }
 
-    let query = baseNoticias(categoria).order('publicado_en', { ascending: false }).range(off, off + lim - 1);
-    if (ciudad && ciudad !== 'todas') query = query.eq('ciudad', ciudad);   // búsqueda dentro de la ciudad elegida
+    let query = ORDEN(baseNoticias(categoria, f)).range(off, off + lim - 1);
+    if (ciudad) query = query.eq('ciudad', ciudad);   // búsqueda dentro de la ciudad elegida
     if (q) {
-      const qc = q.trim();
       query = query.or(
-        `titulo.ilike.%${qc}%,` +
-        `resumen.ilike.%${qc}%,` +
-        `fuente_nombre.ilike.%${qc}%,` +
-        `ciudad_label.ilike.%${qc}%,` +
-        `fuente_id.ilike.%${qc}%`
+        `titulo.ilike.%${q}%,resumen.ilike.%${q}%,fuente_nombre.ilike.%${q}%,ciudad_label.ilike.%${q}%,fuente_id.ilike.%${q}%`
       );
     }
     const { data, error, count } = await query;
-    if (error) return res.status(500).json({ error: error.message });
+    if (error) return res.status(500).json({ ok: false, error: 'Error al consultar' });
     res.json({ ok: true, total: count, noticias: data || [], actualizado: new Date().toISOString() });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(500).json({ ok: false, error: 'Error interno' });
   }
 });
+
 app.get('/api/noticias/:id', async (req, res) => {
-  const { data, error } = await supabase.from('noticias').select('*').eq('id', req.params.id).single();
+  const id = idNoticia(req.params.id);
+  if (!id) return res.status(400).json({ ok: false, error: 'Identificador inválido' });
+  const { data, error } = await supabase.from('noticias').select('*').eq('id', id).single();
   if (error) return res.status(404).json({ ok: false, error: 'No encontrada' });
   res.json({ ok: true, noticia: data });
 });
@@ -104,29 +112,33 @@ app.get('/api/ciudades', async (req, res) => {
   res.json({ ok: true, ciudades: Object.values(counts).sort((a,b) => b.total - a.total) });
 });
 
-// GET /api/fuentes
+// GET /api/fuentes — medios con noticias (se guarda 10 minutos para no consultar la base en cada visita)
+let cacheFuentes = { t: 0, d: null };
 app.get('/api/fuentes', async (req, res) => {
-  const { data, error } = await supabase.from('noticias').select('fuente_id, fuente_nombre, publicado_en').order('publicado_en', { ascending: false });
-  if (error) return res.status(500).json({ ok: false, error: error.message });
+  if (cacheFuentes.d && Date.now() - cacheFuentes.t < 600000) return res.json({ ok: true, fuentes: cacheFuentes.d });
+  const { data, error } = await supabase.from('noticias').select('fuente_id, fuente_nombre, publicado_en').order('publicado_en', { ascending: false }).limit(5000);
+  if (error) return res.status(500).json({ ok: false, error: 'Error al consultar' });
   const fuentes = {};
   for (const row of data || []) {
     if (!fuentes[row.fuente_id]) fuentes[row.fuente_id] = { id: row.fuente_id, nombre: row.fuente_nombre, ultima_noticia: row.publicado_en, total: 0 };
     fuentes[row.fuente_id].total++;
   }
-  res.json({ ok: true, fuentes: Object.values(fuentes) });
+  cacheFuentes = { t: Date.now(), d: Object.values(fuentes) };
+  res.json({ ok: true, fuentes: cacheFuentes.d });
 });
 
 // GET /api/rss  — feed RSS de EcuaNews (para auto-publicar en Facebook, etc.)
 // Ej: /api/rss?ciudad=manta   |   /api/rss?categoria=seguridad
 app.get('/api/rss', async (req, res) => {
   try {
-    const { ciudad, categoria } = req.query;
+    const ciudad = CIUDADES.has(String(req.query.ciudad)) ? String(req.query.ciudad) : '';
+    const categoria = CATEGORIAS.has(String(req.query.categoria)) ? String(req.query.categoria) : '';
     let query = supabase.from('noticias').select('*')
       .order('publicado_en', { ascending: false }).limit(30);
-    if (ciudad && ciudad !== 'todas') query = query.eq('ciudad', ciudad);
-    if (categoria && categoria !== 'todas') query = query.eq('categoria', categoria);
+    if (ciudad) query = query.eq('ciudad', ciudad);
+    if (categoria) query = query.eq('categoria', categoria);
     const { data, error } = await query;
-    if (error) return res.status(500).send(error.message);
+    if (error) return res.status(500).send('Error');
     const x = t => String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const items = (data || []).map(n => `
     <item>
@@ -157,23 +169,42 @@ app.get('/api/config', (req, res) => {
   res.json({ ok: true, supabaseUrl: process.env.SUPABASE_URL || null, supabaseAnonKey: process.env.SUPABASE_ANON_KEY || null });
 });
 
-// GET /api/admin/reclasificar?token=ADMIN_TOKEN  — corrige noticias ya guardadas con el clasificador nuevo
-app.get('/api/admin/reclasificar', async (req, res) => {
-  const esperado = process.env.ADMIN_TOKEN || '';
-  if (!esperado) return res.status(503).json({ ok: false, error: 'ADMIN_TOKEN no está configurado en Render' });
-  if (String(req.query.token || req.headers['x-admin-token'] || '') !== esperado) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
-  res.json(await reclasificarTodo());
-});
-
 // GET /api/health
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: '1.0.0', uptime: Math.floor(process.uptime()) });
+  res.json({ ok: true, version: '3.0.0', uptime: Math.floor(process.uptime()) });
 });
 
-// POST /api/fetch
-app.post('/api/fetch', (req, res) => {
+// POST /api/fetch — actualizar ahora.
+// Con la clave de administrador (cabecera x-admin-token) siempre; el público puede pedirlo como máximo
+// una vez cada 2 minutos en todo el servidor, y nunca si ya hay una recopilación en curso.
+let ultimoManual = 0;
+app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req, res) => {
+  const admin = tokenAdminValido(req);
+  if (fetchEnCurso()) return res.json({ ok: true, message: 'Ya hay una actualización en curso' });
+  if (!admin && Date.now() - ultimoManual < 120000) return res.status(429).json({ ok: false, error: 'Se actualizó hace muy poco. Espera un par de minutos.' });
+  ultimoManual = Date.now();
   fetchAll().catch(console.error);
   res.json({ ok: true, message: 'Fetch iniciado' });
+});
+
+// POST /api/reportar — los lectores avisan de duplicados, enlaces rotos o errores de clasificación
+const MOTIVOS = new Set(['duplicada', 'enlace_roto', 'categoria_incorrecta', 'ciudad_incorrecta', 'otro']);
+app.post('/api/reportar', limitador({ nombre: 'reporte', max: 10, ms: 600000 }), async (req, res) => {
+  try {
+    const id = idNoticia(req.body?.id), motivo = String(req.body?.motivo || '');
+    if (!id || !MOTIVOS.has(motivo)) return res.status(400).json({ ok: false, error: 'Datos inválidos' });
+    const nota = String(req.body?.nota || '').replace(/[\u0000-\u001F\u007F]/g, ' ').slice(0, 300);
+    const { error } = await supabase.from('reportes').insert({ noticia_id: id, motivo, nota: nota || null });
+    if (error) { console.error('Reporte:', error.message); return res.status(500).json({ ok: false, error: 'No se pudo registrar el reporte' }); }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ ok: false, error: 'Error interno' }); }
+});
+
+// GET /api/admin/reclasificar?token=ADMIN_TOKEN  — corrige noticias ya guardadas con el clasificador nuevo
+app.get('/api/admin/reclasificar', async (req, res) => {
+  if (!process.env.ADMIN_TOKEN) return res.status(503).json({ ok: false, error: 'ADMIN_TOKEN no está configurado en Render' });
+  if (!tokenAdminValido(req)) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
+  res.json(await reclasificarTodo());
 });
 
 // CRON cada 15 minutos

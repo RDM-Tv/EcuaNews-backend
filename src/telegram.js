@@ -9,7 +9,6 @@
 //  4) Escribe abajo el @usuario de cada canal (deja '' los que no uses).
 //  5) En Render agrega UNA variable: TELEGRAM_BOT_TOKEN = el token del bot.
 
-const { createClient } = require('@supabase/supabase-js');
 
 const CHANNELS = {
   todas: '-1004359687429',  // canal Ecuanews (nacional)
@@ -29,7 +28,7 @@ const CHANNELS = {
 const MAX_POR_CICLO = 5;   // máximo de noticias por canal cada 15 min
 const VENTANA_HORAS = 3;   // solo noticias publicadas en las últimas 3 horas
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+const { supabase } = require('./db');
 const vistas = new Set();  // ids ya procesados (en memoria)
 let primed = false;
 

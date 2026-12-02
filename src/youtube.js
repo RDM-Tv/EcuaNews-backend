@@ -5,10 +5,9 @@
 // Cada canal se identifica por su @usuario (handle); el ID se resuelve solo.
 
 const axios = require('axios');
-const { createClient } = require('@supabase/supabase-js');
 const { detectCity, detectCategory, cityLabel } = require('./classifier');
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+const { supabase } = require('./db');
 
 const YOUTUBE_CHANNELS = [
   { handle: 'Ecuavisa',                  name: 'Ecuavisa',      ciudad_base: 'guayaquil', categoria_fija: null },
@@ -20,12 +19,7 @@ const API = 'https://www.googleapis.com/youtube/v3';
 const uploadsCache = new Map(); // handle -> playlist de subidas (se resuelve una vez)
 
 function makeId(str) {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash) + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return 'yt_' + Math.abs(hash).toString(36);
+  return 'yt_' + require('crypto').createHash('sha256').update(String(str)).digest('hex').slice(0, 16);
 }
 
 function apiError(e) {

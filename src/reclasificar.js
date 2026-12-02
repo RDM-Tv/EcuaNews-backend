@@ -2,12 +2,11 @@
 // Vuelve a pasar las noticias de los últimos días por el clasificador nuevo y corrige solo las que cambian
 // (internacionales mezcladas en ciudades/Nacional, categorías mal puestas, etc.).
 // Se ejecuta sola al arrancar el servidor y también con:  /api/admin/reclasificar?token=TU_ADMIN_TOKEN
-const { createClient } = require('@supabase/supabase-js');
 const { FEEDS } = require('./feeds.config');
 const { YOUTUBE_CHANNELS } = require('./youtube');
 const { detectCity, detectCategory, cityLabel } = require('./classifier');
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+const { supabase } = require('./db');
 
 function ciudadBaseDe(fuenteId) {
   const f = FEEDS.find(x => x.id === fuenteId);
@@ -56,6 +55,7 @@ async function reclasificarTodo() {
         if (error) throw new Error(`Supabase: ${error.message}`);
       }
     }
+    resumen.duplicados_eliminados = await limpiarDuplicadosPorUrl();
     resumen.segundos = Math.round((Date.now() - t0) / 1000);
     console.log(`🔁 Reclasificación: ${resumen.revisadas} revisadas · ${resumen.cambiadas} corregidas (${resumen.a_internacional} pasaron a Internacional) · ${resumen.segundos}s`);
     return { ok: true, ...resumen };
@@ -65,4 +65,33 @@ async function reclasificarTodo() {
   } finally { corriendo = false; }
 }
 
-module.exports = { reclasificarTodo };
+// Borra duplicados exactos (misma URL): conserva la fila con identificador nuevo (SHA-256, 16+ caracteres)
+// y elimina la antigua que quedó de antes del cambio de identificadores.
+async function limpiarDuplicadosPorUrl() {
+  try {
+    const desde = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+    const vistos = new Map(), borrar = [];
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await supabase.from('noticias').select('id,url,publicado_en')
+        .gte('publicado_en', desde).order('publicado_en', { ascending: false }).range(off, off + 999);
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) break;
+      for (const n of data) {
+        if (!n.url) continue;
+        const prev = vistos.get(n.url);
+        if (!prev) { vistos.set(n.url, n); continue; }
+        const nuevoMejor = String(n.id).replace(/^yt_/, '').length > String(prev.id).replace(/^yt_/, '').length;
+        if (nuevoMejor) { borrar.push(prev.id); vistos.set(n.url, n); } else borrar.push(n.id);
+      }
+      if (data.length < 1000) break;
+    }
+    for (let i = 0; i < borrar.length; i += 100) {
+      const { error } = await supabase.from('noticias').delete().in('id', borrar.slice(i, i + 100));
+      if (error) throw new Error(error.message);
+    }
+    if (borrar.length) console.log(`🧹 Duplicados por URL eliminados: ${borrar.length}`);
+    return borrar.length;
+  } catch (e) { console.error('Duplicados:', e.message); return 0; }
+}
+
+module.exports = { reclasificarTodo, limpiarDuplicadosPorUrl };

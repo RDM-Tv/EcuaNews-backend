@@ -5,8 +5,7 @@
 //
 // Variable opcional en Render:  FRONTEND_URL  (por defecto https://rdm-tv.github.io/EcuaNews/)
 
-const { createClient } = require('@supabase/supabase-js');
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+const { supabase } = require('./db');
 
 const FRONT = () => (process.env.FRONTEND_URL || 'https://rdm-tv.github.io/EcuaNews/').replace(/\/?$/, '/');
 const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');

@@ -8,10 +8,10 @@
 // CONFIGURACIÓN: variable en Render  VAPID_PRIVATE_KEY  (la clave pública va aquí abajo).
 
 const webpush = require('web-push');
-const { createClient } = require('@supabase/supabase-js');
+const { limitador, endpointPushValido, b64url, CATEGORIAS, CIUDADES } = require('./seguridad');
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || 'BLng9s1ZuhpVkUXWzg8_XlLzbZHE3_dSUTK36Q3MPUjvsSp8wnpTdk7G0Y2_H5StAlWaAHOBJyi2tmJ0lY96osM';
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+const { supabase } = require('./db');
 const activo = !!process.env.VAPID_PRIVATE_KEY;
 if (activo) webpush.setVapidDetails('https://rdm-tv.github.io/EcuaNews/', VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
 
@@ -89,9 +89,10 @@ async function enviarAlertasUrgentes() {
   const desde = new Date(Date.now() - VENTANA_HORAS * 3600 * 1000).toISOString();
   const { data, error } = await supabase
     .from('noticias')
-    .select('id,titulo,url,ciudad,ciudad_label,fuente_id,fuente_nombre,tipo,publicado_en')
+    .select('id,titulo,url,ciudad,ciudad_label,categoria,fuente_id,fuente_nombre,tipo,publicado_en')
     .gte('publicado_en', desde)
     .neq('tipo', 'youtube')
+    .neq('categoria', 'internacional')   // un sismo en otro país no es alerta para Ecuador
     .order('publicado_en', { ascending: false })
     .limit(300);
   if (error) { console.error('🔔 Supabase:', error.message); return; }
@@ -110,7 +111,8 @@ async function enviarAlertasUrgentes() {
   alertas.forEach(a => a.grupo.forEach(n => notificadas.add(n.id)));
   if (!alertas.length) return;
 
-  const { data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades');
+  let { data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades,categorias');
+  if (e2 && /categorias/i.test(e2.message)) ({ data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades'));   // aún sin la columna de temas
   if (e2) { console.error('🔔 push_subs:', e2.message); return; }
   if (!subs?.length) { console.log(`🔔 ${alertas.length} alertas, sin suscriptores`); return; }
 
@@ -123,7 +125,9 @@ async function enviarAlertasUrgentes() {
       url: n.url,
       tag: 'ultima-hora-' + n.id,
     };
-    const destino = subs.filter(s => !s.ciudades?.length || !n.ciudad || n.ciudad === 'nacional' || s.ciudades.includes(n.ciudad));
+    const destino = subs.filter(s =>
+      (!s.ciudades?.length || !n.ciudad || n.ciudad === 'nacional' || s.ciudades.includes(n.ciudad)) &&
+      (!s.categorias?.length || !n.categoria || n.categoria === 'general' || s.categorias.includes(n.categoria)));
     const res = await Promise.all(destino.map(s => enviarA(s, payload)));
     enviadas += res.filter(Boolean).length;
     console.log(`🔔 Alerta (${a.motivo}): "${n.titulo.slice(0, 70)}" → ${destino.length} dispositivos`);
@@ -135,34 +139,36 @@ async function enviarAlertasUrgentes() {
 function registrarRutas(app) {
   app.get('/api/push/key', (req, res) => res.json({ ok: true, publicKey: VAPID_PUBLIC_KEY, activo }));
 
-  app.post('/api/push/subscribe', async (req, res) => {
+  const limSub = limitador({ nombre: 'push-sub', max: 20, ms: 3600000 });
+
+  app.post('/api/push/subscribe', limSub, async (req, res) => {
     try {
-      const { subscription, ciudades } = req.body || {};
-      if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth)
+      const { subscription, ciudades, categorias } = req.body || {};
+      const k = subscription?.keys || {};
+      if (!endpointPushValido(subscription?.endpoint) || !b64url(k.p256dh, 200) || !b64url(k.auth, 100))
         return res.status(400).json({ ok: false, error: 'Suscripción inválida' });
-      const lista = Array.isArray(ciudades) ? ciudades.map(String).slice(0, 12) : [];
-      const { error } = await supabase.from('push_subs').upsert({
-        endpoint: subscription.endpoint,
-        p256dh: subscription.keys.p256dh,
-        auth: subscription.keys.auth,
-        ciudades: lista,
-      }, { onConflict: 'endpoint' });
-      if (error) return res.status(500).json({ ok: false, error: error.message });
+      const lista = Array.isArray(ciudades) ? [...new Set(ciudades.map(String).filter(c => CIUDADES.has(c)))].slice(0, 12) : [];
+      const temas = Array.isArray(categorias) ? [...new Set(categorias.map(String).filter(c => CATEGORIAS.has(c)))].slice(0, 12) : [];
+      const fila = { endpoint: subscription.endpoint, p256dh: k.p256dh, auth: k.auth, ciudades: lista };
+      let { error } = await supabase.from('push_subs').upsert({ ...fila, categorias: temas }, { onConflict: 'endpoint' });
+      if (error && /categorias/i.test(error.message)) ({ error } = await supabase.from('push_subs').upsert(fila, { onConflict: 'endpoint' }));   // columna de temas aún no creada
+      if (error) return res.status(500).json({ ok: false, error: 'No se pudo guardar la suscripción' });
       res.json({ ok: true });
-    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+    } catch (e) { res.status(500).json({ ok: false, error: 'Error interno' }); }
   });
 
-  app.post('/api/push/unsubscribe', async (req, res) => {
+  app.post('/api/push/unsubscribe', limSub, async (req, res) => {
     const { endpoint } = req.body || {};
-    if (!endpoint) return res.status(400).json({ ok: false });
+    if (!endpointPushValido(endpoint)) return res.status(400).json({ ok: false });
     await supabase.from('push_subs').delete().eq('endpoint', endpoint);
     res.json({ ok: true });
   });
 
   // Envía una notificación de prueba SOLO al dispositivo que la pide
-  app.post('/api/push/test', async (req, res) => {
+  app.post('/api/push/test', limitador({ nombre: 'push-test', max: 5, ms: 3600000 }), async (req, res) => {
     if (!activo) return res.status(503).json({ ok: false, error: 'VAPID_PRIVATE_KEY no configurada' });
     const { endpoint } = req.body || {};
+    if (!endpointPushValido(endpoint)) return res.status(400).json({ ok: false, error: 'Suscripción inválida' });
     const { data } = await supabase.from('push_subs').select('endpoint,p256dh,auth').eq('endpoint', endpoint).single();
     if (!data) return res.status(404).json({ ok: false, error: 'Suscripción no encontrada' });
     const ok = await enviarA(data, { title: '✅ Alertas activadas', body: 'Recibirás las noticias de última hora de EcuaNews.', url: 'https://rdm-tv.github.io/EcuaNews/', tag: 'prueba' });

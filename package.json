@@ -1,10 +1,11 @@
 {
   "name": "ecual-backend",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Backend ECUAL - Noticias Ecuador",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18.0.0"

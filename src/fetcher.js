@@ -1,6 +1,5 @@
 // ─── FETCHER PRINCIPAL ────────────────────────────────────────────────────────
 require('dotenv').config();
-const { createClient } = require('@supabase/supabase-js');
 const { FEEDS } = require('./feeds.config');
 const { detectCity, detectCategory, cityLabel } = require('./classifier');
 const { fetchAllYoutube, YOUTUBE_CHANNELS } = require('./youtube');
@@ -11,10 +10,7 @@ const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
 const { registrarCiclo, limpiarAntiguos } = require('./stats');
 const { traerPorHtml } = require('./html');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-);
+const { supabase } = require('./db');
 
 function extractImage(item) {
   if (item.htmlImage) return item.htmlImage;
@@ -31,14 +27,19 @@ function stripHtml(str = '') {
   return str.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// Identificador estable de 16 caracteres (SHA-256): prácticamente sin colisiones
+const crypto = require('crypto');
 function makeId(feedId, link) {
-  let hash = 0;
-  const str = feedId + link;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash) + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
+  return crypto.createHash('sha256').update(feedId + '|' + link).digest('hex').slice(0, 16);
+}
+// Solo enlaces http(s): evita javascript:, data:, etc.
+function urlSegura(u) {
+  try { const p = new URL(String(u)); return (p.protocol === 'http:' || p.protocol === 'https:') ? p.href : null; }
+  catch (e) { return null; }
+}
+// Quita caracteres de control y etiquetas que algunos medios dejan en titulares y resúmenes
+function limpiarTexto(t) {
+  return String(t || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 const ESTADO = new Map();   // estado más reciente de cada fuente (lo lee el panel de administración)
@@ -122,18 +123,19 @@ async function processFeed(feed) {
     let antiguas = 0;
 
     for (const item of items) {
-      const titulo = normalizarTitulo(item.title?.trim());
+      const titulo = normalizarTitulo(limpiarTexto(item.title));
       if (!titulo || titulo.length < 10) continue;
 
-      const link = item.link || item.guid || feed.url;
+      const link = urlSegura(item.link || item.guid || feed.url);
+      if (!link) continue;                                       // enlace inválido o de protocolo no permitido
       if (/news\.google\.com/i.test(link)) continue;          // nunca guardar enlaces de redirección de Google
       if (!rutaOk(feed, link)) continue;                         // sección del sitio que no corresponde a esta fuente
-      const resumen = stripHtml(item.contentSnippet || item.summary || item.content || '').slice(0, 400);
+      const resumen = limpiarTexto(stripHtml(item.contentSnippet || item.summary || item.content || '')).slice(0, 400);
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
       if (Date.now() - ts > 7 * 24 * 3600 * 1000) { antiguas++; continue; }   // más de 7 días: se borraría en la limpieza
-      const imgUrl = extractImage(item);
+      const imgUrl = urlSegura(extractImage(item));
 
       const ciudad = detectCity(titulo, resumen, feed.ciudad_base);
       const categoria = detectCategory(titulo, resumen);
@@ -189,7 +191,13 @@ async function cleanOldNews() {
   if (count) console.log(`🗑️  Limpieza: ${count} noticias antiguas eliminadas`);
 }
 
+let EN_CURSO = false;
 async function fetchAll() {
+  if (EN_CURSO) { console.log('⏭️  Ya hay una recopilación en curso: se omite esta ejecución'); return { omitida: true }; }
+  EN_CURSO = true;
+  try { return await fetchAllInterno(); } finally { EN_CURSO = false; }
+}
+async function fetchAllInterno() {
   CICLO++;
   console.log(`\n🇪🇨 EcuaNews Fetcher — ${new Date().toLocaleString('es-EC')}`);
   console.log('━'.repeat(50));
@@ -233,4 +241,4 @@ if (require.main === module) {
   fetchAll().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { fetchAll, getEstado, normalizarTitulo, rutaOk };
+module.exports = { fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk };

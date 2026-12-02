@@ -2,7 +2,6 @@
 // Lee cuentas de X gratis usando instancias públicas de Nitter
 
 const Parser = require('rss-parser');
-const { createClient } = require('@supabase/supabase-js');
 const { detectCity, detectCategory, cityLabel } = require('./classifier');
 
 const parser = new Parser({
@@ -12,10 +11,7 @@ const parser = new Parser({
   },
 });
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-);
+const { supabase } = require('./db');
 
 // ─── INSTANCIAS NITTER (se prueban en orden hasta encontrar una que funcione) ─
 const NITTER_INSTANCES = [
