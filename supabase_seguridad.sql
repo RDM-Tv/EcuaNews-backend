@@ -25,6 +25,32 @@ create index if not exists reportes_creado_idx on public.reportes (creado_en des
 -- ── PASO 3 · Alertas por tema (además de por ciudad) ──────────────────────────
 alter table public.push_subs add column if not exists categorias text[] not null default '{}';
 
+-- ── PASO 3b · Indicadores económicos (los llenas TÚ, a mano, en Table Editor) ──
+-- EcuaNews NO inventa cifras: solo muestra las filas que tengan "valor". Déjalas vacías hasta tener el dato oficial.
+create table if not exists public.indicadores (
+  clave          text primary key,
+  etiqueta       text not null,
+  valor          text,                       -- ej. '1.050' · '2,45' · '470'
+  unidad         text,                       -- ej. 'puntos' · 'USD/galón' · 'USD'
+  nota           text,                       -- ej. 'Fuente: BCE, noviembre 2026'
+  orden          int  not null default 100,
+  actualizado_en timestamptz not null default now()
+);
+alter table public.indicadores enable row level security;
+drop policy if exists "lectura_publica_indicadores" on public.indicadores;
+create policy "lectura_publica_indicadores" on public.indicadores for select to anon, authenticated using (true);
+insert into public.indicadores (clave, etiqueta, unidad, orden) values
+  ('riesgo_pais',      'Riesgo país',                 'puntos',     10),
+  ('gasolina_extra',   'Gasolina Extra',              'USD/galón',  20),
+  ('gasolina_ecopais', 'Gasolina Ecopaís',            'USD/galón',  30),
+  ('gasolina_super',   'Gasolina Súper',              'USD/galón',  40),
+  ('diesel',           'Diésel',                      'USD/galón',  50),
+  ('sbu',              'Salario básico unificado',    'USD',        60),
+  ('canasta_basica',   'Canasta familiar básica',     'USD',        70),
+  ('petroleo_wti',     'Petróleo WTI',                'USD/barril', 80),
+  ('inflacion',        'Inflación anual',             '%',          90)
+on conflict (clave) do nothing;
+
 -- ════════════════════════════════════════════════════════════════════════════
 -- PASO 4 · PERMISOS SEGUROS  (hazlo SOLO cuando el paso previo esté confirmado)
 --

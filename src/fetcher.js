@@ -135,7 +135,7 @@ async function processFeed(feed) {
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
       if (Date.now() - ts > 7 * 24 * 3600 * 1000) { antiguas++; continue; }   // más de 7 días: se borraría en la limpieza
-      const imgUrl = urlSegura(extractImage(item));
+      const imgUrl = urlSegura(extractImage(item)) ? urlSegura(extractImage(item)).replace(/^http:\/\//i, 'https://') : null;
 
       const ciudad = detectCity(titulo, resumen, feed.ciudad_base);
       const categoria = detectCategory(titulo, resumen);
@@ -195,7 +195,10 @@ let EN_CURSO = false;
 async function fetchAll() {
   if (EN_CURSO) { console.log('⏭️  Ya hay una recopilación en curso: se omite esta ejecución'); return { omitida: true }; }
   EN_CURSO = true;
-  try { return await fetchAllInterno(); } finally { EN_CURSO = false; }
+  let r;
+  try { r = await fetchAllInterno(); } finally { EN_CURSO = false; }
+  require('./imagenes').completarImagenes().catch(() => {});   // rellena fotos que el RSS no trae (sin bloquear la recopilación)
+  return r;
 }
 async function fetchAllInterno() {
   CICLO++;

@@ -9,6 +9,7 @@ const { registrarRutas } = require('./push');
 const { registrarRutas: registrarStats } = require('./stats');
 const { registrarRutas: registrarShare } = require('./share');
 const { reclasificarTodo } = require('./reclasificar');
+const { registrarRutas: registrarServicios } = require('./servicios');
 const { limitador, tokenAdminValido, CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
 
 const app = express();
@@ -186,6 +187,8 @@ app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req,
   fetchAll().catch(console.error);
   res.json({ ok: true, message: 'Fetch iniciado' });
 });
+
+registrarServicios(app);   // /api/deportes y /api/indicadores
 
 // POST /api/reportar — los lectores avisan de duplicados, enlaces rotos o errores de clasificación
 const MOTIVOS = new Set(['duplicada', 'enlace_roto', 'categoria_incorrecta', 'ciudad_incorrecta', 'otro']);
