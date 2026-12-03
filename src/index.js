@@ -207,7 +207,7 @@ app.post('/api/reportar', limitador({ nombre: 'reporte', max: 10, ms: 600000 }),
 app.get('/api/admin/reclasificar', async (req, res) => {
   if (!process.env.ADMIN_TOKEN) return res.status(503).json({ ok: false, error: 'ADMIN_TOKEN no está configurado en Render' });
   if (!tokenAdminValido(req)) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
-  res.json(await reclasificarTodo());
+  res.json(await reclasificarTodo({ duplicados: req.query.duplicados === '1' }));
 });
 
 // CRON cada 15 minutos
@@ -220,7 +220,7 @@ app.listen(PORT, () => {
   console.log(`\n🚀 EcuaNews API en puerto ${PORT}`);
   console.log(`⏰ Fetch cada ${INTERVAL} minutos`);
   fetchAll().catch(console.error);
-  setTimeout(() => reclasificarTodo().catch(console.error), 45000);   // corrige lo ya guardado (una vez por arranque)
+  setTimeout(() => reclasificarTodo().catch(console.error), 20 * 60 * 1000);   // 20 min después de arrancar, cuando ya terminó la primera recopilación   // corrige lo ya guardado (una vez por arranque)
 });
 
 module.exports = app;

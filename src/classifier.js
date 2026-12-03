@@ -314,4 +314,4 @@ const CITY_LABELS = {
 };
 function cityLabel(cityKey) { return CITY_LABELS[cityKey] || 'Nacional'; }
 
-module.exports = { detectCity, detectCategory, cityLabel, esInternacional, normalize };
+module.exports = { detectCity, detectCategory, cityLabel, esInternacional, normalize, has };
