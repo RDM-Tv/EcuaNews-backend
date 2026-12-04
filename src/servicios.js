@@ -107,7 +107,7 @@ function registrarRutas(app) {
   });
 
   app.get('/api/indicadores', async (req, res) => {
-    const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,actualizado_en').not('valor', 'is', null).order('orden', { ascending: true });
+    const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,actualizado_en').order('orden', { ascending: true });
     if (error) return res.json({ ok: true, indicadores: [] });   // la tabla aún no existe: no es un error para el lector
     res.set('Cache-Control', 'public, max-age=300').json({ ok: true, indicadores: data || [] });
   });

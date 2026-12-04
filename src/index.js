@@ -231,6 +231,8 @@ app.listen(PORT, () => {
   console.log(`\n🚀 EcuaNews API en puerto ${PORT}`);
   console.log(`⏰ Fetch cada ${INTERVAL} minutos`);
   fetchAll().catch(console.error);
+  // Primera carga de indicadores al iniciar; no esperar hasta el siguiente cron de las 06:15.
+  setTimeout(() => actualizarIndicadores().then(r => console.log('📈 Carga inicial de indicadores:', r.actualizados || 0, 'actualizados')).catch(e => console.error('Indicadores iniciales:', e.message)), 30 * 1000);
   setTimeout(() => reclasificarTodo().catch(console.error), 20 * 60 * 1000);   // 20 min después de arrancar, cuando ya terminó la primera recopilación   // corrige lo ya guardado (una vez por arranque)
 });
 

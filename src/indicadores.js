@@ -44,9 +44,12 @@ function extraerSbu2027(texto) {
   return /Salario B[aá]sico Unificado[\s\S]{0,500}?USD\s*500(?:[,.]00)?/i.test(texto) ? '500.00' : null;
 }
 function extraerWti(csv) {
-  const filas = String(csv || '').split(/\r?\n/).map(x => x.trim()).filter(x => /^20\d{2}-\d{2}-\d{2},\d+(?:\.\d+)?$/.test(x));
+  const filas = String(csv || '').split(/\r?\n/).map(x => x.trim()).filter(x => /^20\d{2}-\d{2}-\d{2},(?:\d+(?:\.\d+)?|\.)$/.test(x) && !x.endsWith(', .'));
   if (!filas.length) return null;
-  const [fecha, valor] = filas[filas.length - 1].split(',');
+  // FRED marca días sin cotización con punto; buscar el último dato numérico real.
+  const fila = [...filas].reverse().find(x => !x.endsWith(', .'));
+  if (!fila) return null;
+  const [fecha, valor] = fila.split(',');
   return { valor, fecha };
 }
 async function actualizarIndicadores() {

@@ -79,6 +79,14 @@ async function processFeed(feed) {
   const prev = ESTADO.get(feed.id) || { fails: 0 };
   const result = { feed: feed.id, name: feed.name, ok: false, count: 0, error: null, via: null };
 
+  // Portales oficiales de consulta (mapas, visores y paneles dinámicos) no son feeds RSS.
+  // Se muestran como fuentes oficiales verificables sin marcarlos como fallidos ni scrapearlos a ciegas.
+  if (feed.referencia) {
+    ESTADO.set(feed.id, { fails: 0, ok: true, referencia: true, via: 'portal oficial', count: 0, error: null, ts: Date.now(), lastOk: Date.now(), info: 'Portal oficial de consulta; no publica un RSS estable.' });
+    result.ok = true; result.referencia = true; result.via = 'portal oficial';
+    return result;
+  }
+
   // Si una fuente lleva 8 fallos seguidos, se reintenta solo 1 de cada 8 ciclos (cada 2 horas)
   if (prev.fails >= 8 && CICLO % 8 !== 0) { result.skipped = true; result.error = prev.error; return result; }
 
@@ -180,7 +188,7 @@ async function processFeed(feed) {
 // Estado actual de todas las fuentes (para el panel /admin.html)
 function getEstado() {
   return FEEDS.filter(f => f.activo).map(f => ({
-    id: f.id, nombre: f.name, sitio: f.bing || '', url: f.url,
+    id: f.id, nombre: f.name, sitio: f.bing || '', url: f.url, referencia: !!f.referencia,
     ...(ESTADO.get(f.id) || { ok: null, fails: 0, error: 'aún sin revisar' }),
   }));
 }
