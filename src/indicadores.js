@@ -131,7 +131,7 @@ module.exports = { actualizarIndicadores, extraerRiesgo, extraerInflacion, extra
 
 ---
 
-### `src/feeds.config.js`
+### 2. `src/feeds.config.js`
 
 ```js
 // Cada fuente intenta, en orden:
@@ -337,5 +337,3 @@ const CAT_KEYWORDS = {
 
 module.exports = { FEEDS, CITY_KEYWORDS, CAT_KEYWORDS };
 ```[cite: 2]
-
-Al guardar ambos archivos y ejecutar `npm test`, deberían pasar las 23 pruebas.
