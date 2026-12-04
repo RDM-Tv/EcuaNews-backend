@@ -60,8 +60,13 @@ async function fetchFeed(url, extraHeaders = {}) {
 // ── Bing News como respaldo ──────────────────────────────────────────────────
 // A diferencia de Google News, los enlaces de Bing traen la dirección REAL de la nota
 // dentro del parámetro "url" (…/news/apiclick.aspx?…&url=https%3a%2f%2fsitio.com%2fnota).
-const bingUrl = dominio =>
-  `https://www.bing.com/news/search?q=${encodeURIComponent('site:' + dominio)}&qft=sortbydate%3D%221%22&format=RSS&setlang=es&cc=EC`;
+// Acepta un dominio (igepn.edu.ec) o una consulta completa (dominio/ruta palabras).
+// No anteponer `site:` dos veces: eso dejaba búsquedas como site:site:dominio y devolvía 0.
+const bingUrl = consulta => {
+  const q = String(consulta || '').trim();
+  const expresion = /^site:/i.test(q) ? q : `site:${q}`;
+  return `https://www.bing.com/news/search?q=${encodeURIComponent(expresion)}&qft=sortbydate%3D%221%22&format=RSS&setlang=es&cc=EC`;
+};
 
 function bingReal(link) {
   try {
