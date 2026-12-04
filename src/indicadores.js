@@ -16,7 +16,7 @@ async function pagina(url) {
 const r = await axios.get(url, {  timeout: 18000, maxRedirects: 5, responseType: 'text', transformResponse: [x => x],
 headers: { 'User-Agent': UA, 'Accept-Language': 'es-EC,es;q=0.9' } });
 return String(r.data || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
-.replace(/<[^>]+>/g, ' ').replace(/ | /g, ' ').replace(/&/g, ' &').replace(/á/g,'á').replace(/é/g,'é')
+.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&/g, ' &').replace(/á/g,'á').replace(/é/g,'é')
 .replace(/í/g,'í').replace(/ó/g,'ó').replace(/ú/g,'ú').replace(/ñ/g,'ñ').replace(/\s+/g, ' ').trim();
 }
 const num = s => {
@@ -34,16 +34,16 @@ const m = /Riesgo\s+Pa[ií]s[\s\S]{0,1100}?([0-9]{1,3}(?:.[0-9]{3}),[0-9]{1,2}|[
 return m ? { valor: num(m[1]), fecha: m[2] } : null;
 }
 function extraerInflacion(texto) {
-const m = /Variaci[oó]n\s+anual[\s\S]{0,180}?(-?\d{1,2}[,.]\d{1,2})\s%?/i.exec(texto);
+const m = /Variaci[oó]n\s+anual[\s\S]{0,180}?(-?\d{1,2}[,.]\d{1,2})\s*%?/i.exec(texto);
 return m ? num(m[1]) : null;
 }
 function extraerCanasta(texto) {
-const m = /Costo mensual nacional[\s\S]{0,160}?(?:USD|$)?\s*([0-9]{3,4}[,.][0-9]{2})/i.exec(texto) 
-|| /Canasta Familiar B[aá]sica(?: de Consumo)?[\s\S]{0,500}?(?:USD|$)\s*([0-9]{3,4}[,.][0-9]{2})/i.exec(texto);
+const m = /Costo mensual nacional[\s\S]{0,160}?(?:USD|\$)?\s*([0-9]{3,4}[,.][0-9]{2})/i.exec(texto) 
+|| /Canasta Familiar B[aá]sica(?: de Consumo)?[\s\S]{0,500}?(?:USD|\$)\s*([0-9]{3,4}[,.][0-9]{2})/i.exec(texto);
 return m ? num(m[1]) : null;
 }
 function extraerCombustible(texto, nombre) {
-const re = new RegExp(nombre + '[\s\S]{0,180}?\$\s*([0-9]{1,2}[,.][0-9]{2,3})', 'i');
+const re = new RegExp(nombre + '[\\s\\S]{0,180}?(?:\\$|USD)?\\s*([0-9]{1,2}[,.][0-9]{2,3})', 'i');
 const m = re.exec(texto);
 return m ? num(m[1]) : null;
 }
@@ -57,7 +57,7 @@ return /Salario B[aá]sico Unificado[\s\S]{0,500}?USD\s500(?:[,.]00)?/i.test(tex
 function extraerWti(csv) {
 const filas = String(csv || '').split(/\r?\n/).map(x => x.trim());
 for (let i = filas.length - 1; i >= 0; i--) {
-const m = /^(20\d{2}-\d{2}-\d{2}),((?:\d+.?\d*)|(?:.\d+))$/.exec(filas[i]);
+const m = /^(20\d{2}-\d{2}-\d{2}),((?:\d+.?\d*)|(?:\.\d+))$/.exec(filas[i]);
 if (!m) continue; // FRED usa "." para días sin cotización.
 const valor = Number(m[2]);
 if (!Number.isFinite(valor) || valor <= 0) continue;
