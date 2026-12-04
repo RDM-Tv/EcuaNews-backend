@@ -201,5 +201,3 @@ const CAT_KEYWORDS = {
 
 module.exports = { FEEDS, CITY_KEYWORDS, CAT_KEYWORDS };
 ```[cite: 2]
-
-Ya tienes ambos archivos por separado para guardar y correr `npm test`.
