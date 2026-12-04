@@ -10,6 +10,7 @@ const { registrarRutas: registrarStats } = require('./stats');
 const { registrarRutas: registrarShare } = require('./share');
 const { reclasificarTodo } = require('./reclasificar');
 const { registrarRutas: registrarServicios } = require('./servicios');
+const { registrarRutas: registrarEmergencias } = require('./emergencias');
 const { registrarRutas: registrarSeo } = require('./seo');
 const { registrarRutas: registrarAdminPlus } = require('./adminplus');
 const { limitador, tokenAdminValido, CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
@@ -192,6 +193,7 @@ app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req,
 });
 
 registrarServicios(app);   // /api/deportes y /api/indicadores
+registrarEmergencias(app); // /api/emergencias (avisos de IG-EPN, INAMHI, SGR e INOCAR)
 registrarSeo(app);
 registrarAdminPlus(app);   // panel: noticias, reportes, duplicados, indicadores, avisos, sistema, seguridad         // robots.txt, sitemaps y páginas por ciudad/categoría
 

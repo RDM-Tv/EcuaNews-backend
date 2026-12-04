@@ -19,7 +19,10 @@ function parseEventos(data, nombre, principal) {
   return (data.events || []).map(e => {
     const c = (e.competitions || [])[0] || {};
     const eq = lado => { const x = (c.competitors || []).find(k => k.homeAway === lado) || {}; return { nombre: x.team?.displayName || '', escudo: x.team?.logo || '', goles: x.score != null ? String(x.score) : '' }; };
-    return { id: String(e.id), liga: nombre || e.league?.name || data.leagues?.[0]?.name || 'Fútbol internacional', principal, fecha: e.date, estado: e.status?.type?.state || 'pre', detalle: e.status?.type?.shortDetail || '', local: eq('home'), visita: eq('away') };
+    const enlaces = Array.isArray(e.links) ? e.links : [];
+    const pick = rel => (enlaces.find(l => Array.isArray(l.rel) && l.rel.includes(rel) && /^https:\/\//i.test(l.href || '')) || {}).href;
+    const url = pick('live') || pick('summary') || pick('desktop') || pick('event') || `https://www.espn.com/soccer/match/_/gameId/${encodeURIComponent(e.id)}`;
+    return { id: String(e.id), url, liga: nombre || e.league?.name || data.leagues?.[0]?.name || 'Fútbol internacional', principal, fecha: e.date, estado: e.status?.type?.state || 'pre', detalle: e.status?.type?.shortDetail || '', local: eq('home'), visita: eq('away') };
   }).filter(p => p.local.nombre && p.visita.nombre);
 }
 

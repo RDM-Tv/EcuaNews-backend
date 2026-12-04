@@ -9,18 +9,38 @@ const { enviarAlertasUrgentes } = require('./push');
 const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
 const { registrarCiclo, limpiarAntiguos } = require('./stats');
 const { traerPorHtml } = require('./html');
+const { Indice, eliminarDuplicados } = require('./dedup');
+const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
 const { supabase } = require('./db');
+
+// Imágenes que NO son la foto de la nota (logos, íconos, píxeles de rastreo, avatares…)
+const IMG_BASURA = /(logo|favicon|placeholder|sprite|default[-_]|avatar|gravatar|emoji|pixel|1x1|blank|spacer|tracking|badge|\/icons?\/|doubleclick|feedburner)/i;
+const absoluta = u => { try { const p = new URL(String(u).replace(/&amp;/g, '&')); return /^https?:$/.test(p.protocol) ? p.href : null; } catch (e) { return null; } };
+
+// Primera imagen real dentro del HTML de la nota: src, data-src (carga diferida) o srcset, con o sin extensión en la URL
+function primeraImagenHtml(html) {
+  const tags = String(html || '').match(/<img\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    const attr = n => { const m = new RegExp(`\\b${n}=["']([^"']+)["']`, 'i').exec(tag); return m ? m[1] : ''; };
+    const w = parseInt(attr('width'), 10), h = parseInt(attr('height'), 10);
+    if ((w && w < 80) || (h && h < 80)) continue;                      // íconos y píxeles
+    const cand = [attr('data-src'), attr('data-lazy-src'), attr('data-original'), attr('src'), (attr('srcset') || attr('data-srcset')).split(',')[0].trim().split(/\s+/)[0]];
+    for (const c of cand) { const u = absoluta(c); if (u && !IMG_BASURA.test(u.split('/').pop() || '') && !/^data:/i.test(c)) return u; }
+  }
+  return null;
+}
 
 function extractImage(item) {
   if (item.htmlImage) return item.htmlImage;
   if (item.bingImage) { const v = typeof item.bingImage === 'string' ? item.bingImage : item.bingImage._; if (v) return bingImg(String(v).trim()); }
   if (item.mediaContent?.$.url) return item.mediaContent.$.url;
   if (item.mediaThumbnail?.$.url) return item.mediaThumbnail.$.url;
-  if (item.enclosure?.url && item.enclosure.type?.startsWith('image')) return item.enclosure.url;
-  const html = item['content:encoded'] || item.content || item.summary || '';
-  const match = html.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)(?:\?[^"']*)?)/i);
-  return match ? match[1] : null;
+  const g = item.mediaGroup && item.mediaGroup['media:content'];
+  const gu = Array.isArray(g) ? g[0]?.$?.url : g?.$?.url;
+  if (gu) return gu;
+  if (item.enclosure?.url && (!item.enclosure.type || item.enclosure.type.startsWith('image'))) return item.enclosure.url;
+  return primeraImagenHtml(item['content:encoded'] || item.content || item.summary || '');
 }
 
 function stripHtml(str = '') {
@@ -42,6 +62,8 @@ function limpiarTexto(t) {
   return String(t || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+const DUENOS = construirDuenos(FEEDS);   // qué sitio pertenece a qué fuente
+let INDICE = null;                        // noticias ya guardadas (para no insertar duplicados)
 const ESTADO = new Map();   // estado más reciente de cada fuente (lo lee el panel de administración)
 let CICLO = 0;
 
@@ -126,9 +148,17 @@ async function processFeed(feed) {
     }
     if (!parsed) throw new Error(intentosFallidos.join(' | ') || 'sin fuentes disponibles');
 
+    // ¿Esta URL realmente pertenece a la fuente que dice ser? (feeds de Facebook)
+    let destino = feed, advertencia = null;
+    if (feed.fb) {
+      const v = verificarFacebook(feed, parsed, FEEDS);
+      if (v.duenio && v.duenio.id !== feed.id) { destino = v.duenio; advertencia = `⚠️ ${v.motivo}: se guardó con el nombre correcto. Corrige la URL en feeds.config.js`; console.warn(`  ⚠️ ${feed.name}: ${v.motivo}`); }
+      else if (v.ok === null) { advertencia = `⚠️ ${v.motivo}`; console.warn(`  ⚠️ ${feed.name}: ${v.motivo}`); }
+    }
+
     const items = (parsed.items || []).slice(0, 20);
     const noticias = [];
-    let antiguas = 0;
+    let antiguas = 0, desalineadas = 0, duplicadas = 0;
 
     for (const item of items) {
       const titulo = normalizarTitulo(limpiarTexto(item.title));
@@ -138,6 +168,7 @@ async function processFeed(feed) {
       if (!link) continue;                                       // enlace inválido o de protocolo no permitido
       if (/news\.google\.com/i.test(link)) continue;          // nunca guardar enlaces de redirección de Google
       if (!rutaOk(feed, link)) continue;                         // sección del sitio que no corresponde a esta fuente
+      if (hostDesalineado(feed, link, DUENOS)) { desalineadas++; continue; }   // la nota es del sitio de OTRO medio: no se publica con este nombre
       const resumen = limpiarTexto(stripHtml(item.contentSnippet || item.summary || item.content || '')).slice(0, 400);
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
@@ -145,24 +176,27 @@ async function processFeed(feed) {
       if (Date.now() - ts > 7 * 24 * 3600 * 1000) { antiguas++; continue; }   // más de 7 días: se borraría en la limpieza
       const imgUrl = urlSegura(extractImage(item)) ? urlSegura(extractImage(item)).replace(/^http:\/\//i, 'https://') : null;
 
-      const ciudad = detectCity(titulo, resumen, feed.ciudad_base);
+      const ciudad = detectCity(titulo, resumen, destino.ciudad_base);
       const categoria = detectCategory(titulo, resumen);
 
-      noticias.push({
-        id: makeId(feed.id, link),
+      const nueva = {
+        id: makeId(destino.id, link),
         titulo,
         resumen,
         url: link,
-        fuente_id: feed.id,
-        fuente_nombre: feed.name,
-        tipo: feed.tipo,
+        fuente_id: destino.id,
+        fuente_nombre: destino.name,
+        tipo: destino.tipo,
         ciudad,
         ciudad_label: cityLabel(ciudad),
         categoria,
         img_url: imgUrl,
         publicado_en: new Date(ts).toISOString(),
         creado_en: new Date().toISOString(),
-      });
+      };
+      if (INDICE && INDICE.esDuplicada(nueva)) { duplicadas++; continue; }   // misma noticia ya guardada (misma URL o mismo titular)
+      if (INDICE) INDICE.agregar(nueva);
+      noticias.push(nueva);
     }
 
     if (noticias.length > 0) {
@@ -175,7 +209,7 @@ async function processFeed(feed) {
     result.ok = true;
     result.count = noticias.length;
     result.via = via;
-    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, info: [infoHtml, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
+    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, info: [advertencia, infoHtml, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
     console.log(`  ✅ ${feed.name}: ${noticias.length} noticias${via !== 'directo' ? ` (vía ${via})` : ''}`);
   } catch (err) {
     result.error = err.message;
@@ -213,6 +247,8 @@ async function fetchAllInterno() {
   console.log(`\n🇪🇨 EcuaNews Fetcher — ${new Date().toLocaleString('es-EC')}`);
   console.log('━'.repeat(50));
 
+  try { INDICE = new Indice(); await INDICE.cargar(supabase); } catch (e) { INDICE = null; console.error('Índice de duplicados:', e.message); }
+
   const feedsActivos = FEEDS.filter(f => f.activo);
   console.log(`📡 RSS: ${feedsActivos.length} fuentes | 📺 YouTube: ${YOUTUBE_CHANNELS.length} canales\n`);
 
@@ -235,6 +271,7 @@ async function fetchAllInterno() {
   await postToTelegram().catch(e => console.error('Telegram:', e.message));
   await enviarAlertasUrgentes().catch(e => console.error('Push:', e.message));
 
+  await eliminarDuplicados(supabase).catch(e => console.error('Duplicados:', e.message));
   await cleanOldNews();
 
   const okRss = rssResults.filter(r => r?.ok).length;
@@ -252,4 +289,4 @@ if (require.main === module) {
   fetchAll().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk };
+module.exports = { primeraImagenHtml, extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk };
