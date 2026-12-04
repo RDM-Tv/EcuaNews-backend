@@ -10,8 +10,8 @@ const FEEDS = [
   // IG-EPN: el dominio principal puede responder 403 desde IPs de centros de datos.
   // El host www2 publica los mismos listados y expone el RSS Joomla de cada categoría.
   // Se deja el host principal como respaldo; Bing queda como tercer mecanismo.
-  { id:'igepn', name:'Instituto Geofísico - IG-EPN', url:'https://www2.igepn.edu.ec/content/39-noticias?start=0&type=rss', alt:['https://www.igepn.edu.ec/content/39-noticias?start=0&type=rss','https://www2.igepn.edu.ec/servicios/noticias?start=0&type=atom'], bing:'igepn.edu.ec', bingQ:'igepn.edu.ec/servicios/noticias', ciudad_base:null, tipo:'rss', activo:true },
-  { id:'igepn_sismos', name:'IG-EPN - Noticias de sismos', url:'https://www2.igepn.edu.ec/servicios/noticias/content/40-sismos?start=0&type=rss', alt:['https://www2.igepn.edu.ec/servicios/noticias/content/40-sismos?start=0&type=atom','https://www.igepn.edu.ec/servicios/noticias/content/40-sismos?start=0&type=rss'], bing:'igepn.edu.ec', bingQ:'igepn.edu.ec/servicios/noticias sismos', ciudad_base:null, tipo:'rss', activo:true },
+  { id:'igepn', name:'Instituto Geofísico - IG-EPN', url:'https://www2.igepn.edu.ec/content/39-noticias?start=0&type=rss', alt:['https://www.igepn.edu.ec/content/39-noticias?start=0&type=rss','https://www2.igepn.edu.ec/servicios/noticias?start=0&type=atom'], bing:'igepn.edu.ec', bingQ:'igepn.edu.ec/servicios/noticias', html:{ url:'https://www2.igepn.edu.ec/servicios/noticias', host:'www2.igepn.edu.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'igepn_sismos', name:'IG-EPN - Noticias de sismos', url:'https://www2.igepn.edu.ec/servicios/noticias/content/40-sismos?start=0&type=rss', alt:['https://www2.igepn.edu.ec/servicios/noticias/content/40-sismos?start=0&type=atom','https://www.igepn.edu.ec/servicios/noticias/content/40-sismos?start=0&type=rss'], bing:'igepn.edu.ec', bingQ:'igepn.edu.ec/servicios/noticias sismos', html:{ url:'https://www2.igepn.edu.ec/servicios/noticias/content/40-sismos', host:'www2.igepn.edu.ec' }, ciudad_base:null, tipo:'rss', activo:true },
   { id:'igepn_mapa_sismos', name:'IG-EPN - Mapa de últimos sismos', url:'https://www.igepn.edu.ec/mapa-ultimos-sismos', alt:[], bing:'igepn.edu.ec', html:{ url:'https://www.igepn.edu.ec/mapa-ultimos-sismos', host:'igepn.edu.ec' }, ciudad_base:null, tipo:'rss', activo:true, referencia:true },
   { id:'gestion_riesgos', name:'Secretaría de Gestión de Riesgos', url:'https://www.gestionderiesgos.gob.ec/', alt:[], bing:'gestionderiesgos.gob.ec', html:{ url:'https://www.gestionderiesgos.gob.ec/', host:'gestionderiesgos.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true, referencia:true },
   { id:'alertas_ecuador', name:'Alertas Ecuador', url:'https://alertasecuador.gob.ec/', alt:[], bing:'alertasecuador.gob.ec', html:{ url:'https://alertasecuador.gob.ec/', host:'alertasecuador.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true, referencia:true },
@@ -200,3 +200,6 @@ const CAT_KEYWORDS = {
 };
 
 module.exports = { FEEDS, CITY_KEYWORDS, CAT_KEYWORDS };
+```[cite: 2]
+
+Ya tienes ambos archivos por separado para guardar y correr `npm test`.
