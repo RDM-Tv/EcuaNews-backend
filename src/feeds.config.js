@@ -5,6 +5,18 @@
 // El panel /admin.html muestra cuáles funcionan y por qué fallan.
 
 const FEEDS = [
+  // ── FUENTES OFICIALES: SISMOS, RIESGOS, ALERTAS Y OCEANOGRAFÍA ─────────────
+  // Se leen como páginas HTML cuando no ofrecen un RSS público estable.
+  { id:'igepn', name:'Instituto Geofísico - IG-EPN', url:'https://www.igepn.edu.ec/', alt:[], bing:'igepn.edu.ec', html:{ url:'https://www.igepn.edu.ec/', host:'igepn.edu.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'igepn_sismos', name:'IG-EPN - Noticias de sismos', url:'https://www.igepn.edu.ec/servicios/noticias/content/40-sismos', alt:[], bing:'igepn.edu.ec', html:{ url:'https://www.igepn.edu.ec/servicios/noticias/content/40-sismos', host:'igepn.edu.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'igepn_mapa_sismos', name:'IG-EPN - Mapa de últimos sismos', url:'https://www.igepn.edu.ec/mapa-ultimos-sismos', alt:[], bing:'igepn.edu.ec', html:{ url:'https://www.igepn.edu.ec/mapa-ultimos-sismos', host:'igepn.edu.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'gestion_riesgos', name:'Secretaría de Gestión de Riesgos', url:'https://www.gestionderiesgos.gob.ec/', alt:[], bing:'gestionderiesgos.gob.ec', html:{ url:'https://www.gestionderiesgos.gob.ec/', host:'gestionderiesgos.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'alertas_ecuador', name:'Alertas Ecuador', url:'https://alertasecuador.gob.ec/', alt:[], bing:'alertasecuador.gob.ec', html:{ url:'https://alertasecuador.gob.ec/', host:'alertasecuador.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'alertas_sgr', name:'SGR - Niveles de alertas vigentes', url:'https://www.gestionderiesgos.gob.ec/niveles-de-alertas-y-declaratorias-vigentes-establecidas-por-la-sgr/', alt:[], bing:'gestionderiesgos.gob.ec', html:{ url:'https://www.gestionderiesgos.gob.ec/niveles-de-alertas-y-declaratorias-vigentes-establecidas-por-la-sgr/', host:'gestionderiesgos.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'inamhi', name:'INAMHI - Servicios meteorológicos', url:'https://servicios.inamhi.gob.ec/', alt:[], bing:'inamhi.gob.ec', html:{ url:'https://servicios.inamhi.gob.ec/', host:'inamhi.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'inamhi_alertas', name:'INAMHI - Alertas meteorológicas', url:'https://servicios.inamhi.gob.ec/alertas/', alt:[], bing:'inamhi.gob.ec', html:{ url:'https://servicios.inamhi.gob.ec/alertas/', host:'inamhi.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'inocar', name:'INOCAR - Instituto Oceanográfico y Antártico', url:'https://www.inocar.mil.ec/', alt:[], bing:'inocar.mil.ec', html:{ url:'https://www.inocar.mil.ec/', host:'inocar.mil.ec' }, ciudad_base:null, tipo:'rss', activo:true },
+  { id:'inocar_tsunamis', name:'INOCAR - Tsunamis', url:'https://www.inocar.mil.ec/web/index.php/tsunamis', alt:[], bing:'inocar.mil.ec', html:{ url:'https://www.inocar.mil.ec/web/index.php/tsunamis', host:'inocar.mil.ec' }, ciudad_base:null, tipo:'rss', activo:true },
   // ── NACIONALES ──────────────────────────────────────────────────────────────
   { id:'eluniverso',   name:'El Universo',    url:'https://www.eluniverso.com/arc/outboundfeeds/rss/?outputType=xml', alt:[], bing:'eluniverso.com',   ciudad_base:null,        tipo:'rss', activo:true },
   { id:'elcomercio',   name:'El Comercio',    url:'https://www.elcomercio.com/feed/',      alt:[], bing:'elcomercio.com',   ciudad_base:'quito',     tipo:'rss', activo:true },

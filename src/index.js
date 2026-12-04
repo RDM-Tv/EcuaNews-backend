@@ -19,6 +19,7 @@ const PORT = process.env.PORT || 3000;
 const INTERVAL = 15; // cada 15 minutos, fijo
 
 const { supabase } = require('./db');
+const { actualizarIndicadores } = require('./indicadores');
 
 app.set('trust proxy', 1);                       // Render pone UN proxy delante: así req.ip no se puede falsificar
 app.disable('x-powered-by');
@@ -213,6 +214,12 @@ app.get('/api/admin/reclasificar', async (req, res) => {
   if (!tokenAdminValido(req)) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
   res.json(await reclasificarTodo({ duplicados: req.query.duplicados === '1' }));
 });
+
+// Indicadores económicos: revisión automática diaria a las 06:15 (hora de Ecuador).
+cron.schedule('15 6 * * *', () => {
+  console.log('📈 Revisión diaria de indicadores económicos');
+  actualizarIndicadores().catch(e => console.error('Indicadores:', e.message));
+}, { timezone: 'America/Guayaquil' });
 
 // CRON cada 15 minutos
 cron.schedule(`*/${INTERVAL} * * * *`, () => {

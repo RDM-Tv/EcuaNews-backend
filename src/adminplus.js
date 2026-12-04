@@ -4,6 +4,7 @@ const { auth, auditar, PERMISOS, DESCRIPCION, claves, tiene } = require('./roles
 const { CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
 const { cityLabel, normalize } = require('./classifier');
 const { getEstado } = require('./fetcher');
+const { actualizarIndicadores } = require('./indicadores');
 
 const COLS = 'id,titulo,resumen,url,img_url,fuente_id,fuente_nombre,ciudad,ciudad_label,categoria,tipo,publicado_en';
 
@@ -79,6 +80,12 @@ function registrarRutas(app) {
     for (const n of data || []) { const k = clave(n.titulo); if (k.split(' ').length < 4) continue; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(n); }
     const lista = [...grupos.values()].filter(g => g.length > 1).sort((x, y) => y.length - x.length);
     res.json({ ok: true, grupos: lista.slice(0, 40) });
+  });
+
+  // Actualización manual bajo demanda (la tarea diaria también se ejecuta desde index.js).
+  app.post('/api/admin/indicadores/actualizar', auth('indicadores'), async (req, res) => {
+    const r = await actualizarIndicadores();
+    res.status(r.ok ? 200 : 503).json(r);
   });
 
   // ── Indicadores económicos (los que ve el público en Servicios → Economía) ──
