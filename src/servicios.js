@@ -6,42 +6,57 @@ const axios = require('axios');
 const { supabase } = require('./db');
 const { has } = require('./classifier');
 
-// [slug de ESPN, nombre por si ESPN no lo trae]
+// Ligas principales (se consultan una por una) · [slug de ESPN, nombre]
 const LIGAS = [
   ['ecu.1', 'LigaPro Ecuador'], ['conmebol.libertadores', 'Copa Libertadores'], ['conmebol.sudamericana', 'Copa Sudamericana'],
-  ['fifa.worldq.conmebol', 'Eliminatorias Conmebol'], ['col.1', 'Liga Colombiana'], ['arg.1', 'Liga Argentina'], ['bra.1', 'Brasileirão'],
-  ['chi.1', 'Liga Chilena'], ['per.1', 'Liga Peruana'], ['uru.1', 'Liga Uruguaya'],
-  ['uefa.champions', 'Champions League'], ['uefa.europa', 'Europa League'], ['esp.1', 'LaLiga'], ['eng.1', 'Premier League'],
-  ['ita.1', 'Serie A'], ['ger.1', 'Bundesliga'], ['fra.1', 'Ligue 1'], ['usa.1', 'MLS'], ['mex.1', 'Liga MX'], ['fifa.friendly', 'Amistosos internacionales'],
+  ['fifa.worldq.conmebol', 'Eliminatorias Conmebol'], ['uefa.champions', 'Champions League'], ['esp.1', 'LaLiga'], ['eng.1', 'Premier League'], ['mex.1', 'Liga MX'],
 ];
 const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, '');
+const dia = n => ymd(new Date(Date.now() + n * 864e5));
+const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 
-async function ligaPartidos([slug, nombreBase]) {
-  const d1 = ymd(new Date(Date.now() - 3 * 864e5)), d2 = ymd(new Date(Date.now() + 6 * 864e5));
-  const r = await axios.get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${d1}-${d2}`, { timeout: 8000 });
-  const nombre = r.data.leagues?.[0]?.name || nombreBase;
-  const eventos = (r.data.events || []).map(e => {
+function parseEventos(data, nombre, principal) {
+  return (data.events || []).map(e => {
     const c = (e.competitions || [])[0] || {};
     const eq = lado => { const x = (c.competitors || []).find(k => k.homeAway === lado) || {}; return { nombre: x.team?.displayName || '', escudo: x.team?.logo || '', goles: x.score != null ? String(x.score) : '' }; };
-    return { id: `${slug}-${e.id}`, liga: nombreBase, fecha: e.date, estado: e.status?.type?.state || 'pre', detalle: e.status?.type?.shortDetail || '', local: eq('home'), visita: eq('away') };
+    return { id: String(e.id), liga: nombre || e.league?.name || data.leagues?.[0]?.name || 'Fútbol internacional', principal, fecha: e.date, estado: e.status?.type?.state || 'pre', detalle: e.status?.type?.shortDetail || '', local: eq('home'), visita: eq('away') };
   }).filter(p => p.local.nombre && p.visita.nombre);
-  return { nombre: nombreBase, nombreEspn: nombre, eventos };
+}
+
+// Consultas de UN solo día (formato que ESPN siempre acepta): ligas principales ayer-hoy-mañana-pasado, y el resto del mundo ayer..pasado mañana
+function consultas() {
+  const q = [];
+  for (const [slug, nombre] of LIGAS) for (const n of [-1, 0, 1, 2]) q.push({ url: `${BASE}/${slug}/scoreboard?dates=${dia(n)}`, nombre, principal: true, slug });
+  for (const n of [-1, 0, 1, 2]) q.push({ url: `${BASE}/all/scoreboard?dates=${dia(n)}`, nombre: null, principal: false, slug: 'all' });
+  return q;
 }
 
 let cache = { t: 0, d: null };
 async function partidos() {
-  if (cache.d && Date.now() - cache.t < 60000) return cache.d;
-  const res = await Promise.allSettled(LIGAS.map(ligaPartidos));
-  const errores = [], sin = [], lista = [];
-  res.forEach((r, i) => {
-    if (r.status === 'rejected') { const st = r.reason?.response?.status; if (st !== 404 && st !== 400) errores.push(`${LIGAS[i][0]}: ${st || r.reason?.code || r.reason?.message}`); return; }
-    if (!r.value.eventos.length) sin.push(r.value.nombre); else lista.push(...r.value.eventos);
-  });
-  if (errores.length) console.error('Deportes (ESPN):', errores.join(' | '));
-  if (!lista.length && errores.length >= LIGAS.length - 3) { const e = new Error('sin datos'); e.motivos = errores; throw e; }
+  if (cache.d && Date.now() - cache.t < 90000) return cache.d;
+  const lista = consultas(), vistos = new Map(), diag = { consultas: lista.length, respondieron: 0, fallaron: 0, error_ejemplo: '' };
+  for (let i = 0; i < lista.length; i += 8) {                         // de 8 en 8, para no saturar a ESPN
+    const lote = lista.slice(i, i + 8);
+    const res = await Promise.allSettled(lote.map(c => axios.get(c.url, { timeout: 8000 })));
+    res.forEach((r, k) => {
+      if (r.status === 'rejected') {
+        const st = r.reason?.response?.status;
+        if (st === 404 || st === 400) { diag.respondieron++; return; }   // esa liga/fecha no existe: no es una caída
+        diag.fallaron++; diag.error_ejemplo = diag.error_ejemplo || `${lote[k].slug}: ${st || r.reason?.code || r.reason?.message}`; return;
+      }
+      diag.respondieron++;
+      for (const p of parseEventos(r.value.data, lote[k].nombre, lote[k].principal)) {
+        const prev = vistos.get(p.id);
+        if (!prev || (p.principal && !prev.principal)) vistos.set(p.id, p);   // si una liga principal y "todo el mundo" traen el mismo partido, gana la principal
+      }
+    });
+  }
+  if (!diag.respondieron) { const e = new Error('ESPN no respondió'); e.motivos = [diag.error_ejemplo || 'sin respuesta']; throw e; }
   const peso = { in: 0, pre: 1, post: 2 };
-  lista.sort((a, b) => (peso[a.estado] ?? 1) - (peso[b.estado] ?? 1) || (a.estado === 'post' ? new Date(b.fecha) - new Date(a.fecha) : new Date(a.fecha) - new Date(b.fecha)));
-  cache = { t: Date.now(), d: { partidos: lista.slice(0, 120), sin_partidos: sin, errores } };
+  const todos = [...vistos.values()].sort((a, b) => (peso[a.estado] ?? 1) - (peso[b.estado] ?? 1) || (a.estado === 'post' ? new Date(b.fecha) - new Date(a.fecha) : new Date(a.fecha) - new Date(b.fecha)));
+  const principales = todos.filter(p => p.principal), otros = todos.filter(p => !p.principal).slice(0, 80);
+  const sin = LIGAS.map(l => l[1]).filter(n => !principales.some(p => p.liga === n));
+  cache = { t: Date.now(), d: { partidos: [...principales, ...otros], sin_partidos: sin, diag } };
   return cache.d;
 }
 
@@ -82,7 +97,7 @@ async function contarProvincias() {
 
 function registrarRutas(app) {
   app.get('/api/deportes', async (req, res) => {
-    try { const c = await partidos(); res.set('Cache-Control', 'public, max-age=30').json({ ok: true, fuente: 'ESPN', ...c }); }
+    try { const c = await partidos(); res.set('Cache-Control', 'public, max-age=45').json({ ok: true, fuente: 'ESPN', ...c }); }
     catch (e) { res.status(502).json({ ok: false, error: 'No se pudo obtener el marcador', detalle: e.motivos || [e.message] }); }
   });
 

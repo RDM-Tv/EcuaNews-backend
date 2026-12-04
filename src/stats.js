@@ -105,33 +105,22 @@ function registrarRutas(app, getEstadoFuentes) {
     } catch (e) { console.error('📊 track:', e.message); }
   });
 
-  // ── Acceso al panel ────────────────────────────────────────────────────────
-  function auth(req, res, next) {
-    const esperado = process.env.ADMIN_TOKEN || '';
-    const ip = req.ip || 'x';
-    if (!esperado) return res.status(503).json({ ok: false, error: 'ADMIN_TOKEN no está configurado en Render' });
-    if (!limite('adm:' + ip, 12, 10 * 60000)) return res.status(429).json({ ok: false, error: 'Demasiados intentos. Espera unos minutos.' });
-    const dado = String(req.headers['x-admin-token'] || '');
-    const a = crypto.createHash('sha256').update(dado).digest();
-    const b = crypto.createHash('sha256').update(esperado).digest();
-    if (!crypto.timingSafeEqual(a, b)) return res.status(401).json({ ok: false, error: 'Clave incorrecta' });
-    cubetas.delete('adm:' + ip);                              // acceso correcto: reinicia el contador
-    next();
-  }
+  // ── Acceso al panel: por roles (ver roles.js) ──
+  const { auth } = require('./roles');
   const dias = req => Math.min(90, Math.max(1, parseInt(req.query.dias, 10) || 30));
 
-  app.get('/api/admin/ping', auth, (req, res) => {
+  app.get('/api/admin/ping', auth('ping'), (req, res) => {
     res.json({ ok: true, estadisticas: !!sa, clave: CLAVE_TIPO, clave_mala: CLAVE_MALA, fuentes_memoria: getEstadoFuentes().length });
   });
 
-  app.get('/api/admin/resumen', auth, async (req, res) => {
+  app.get('/api/admin/resumen', auth('resumen'), async (req, res) => {
     if (!sa) return res.json({ ok: false, error: 'sin-service-key' });
     const { data, error } = await sa.rpc('admin_resumen', { dias: dias(req) });
     if (error) return res.json({ ok: false, error: /permission denied/i.test(error.message) ? 'clave-sin-permisos' : error.message, clave: CLAVE_TIPO, detalle: error.message });
     res.json({ ok: true, ...data });
   });
 
-  app.get('/api/admin/fuentes', auth, async (req, res) => {
+  app.get('/api/admin/fuentes', auth('fuentes'), async (req, res) => {
     let hist = null, errorDb = null;
     if (sa) {
       const { data, error } = await sa.rpc('admin_fuentes', { dias: dias(req) });
@@ -142,7 +131,7 @@ function registrarRutas(app, getEstadoFuentes) {
 
 
   // ── Probar una fuente nueva (RSS, RSS escondido en la página, o lectura de titulares) ──
-  app.get('/api/admin/probar', auth, async (req, res) => {
+  app.get('/api/admin/probar', auth('probar'), async (req, res) => {
     let url = String(req.query.url || '').trim();
     if (!url) return res.json({ ok: false, intentos: ['Escribe la dirección del medio'] });
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
@@ -174,7 +163,7 @@ function registrarRutas(app, getEstadoFuentes) {
     res.json({ ok: false, url, host, intentos });
   });
 
-  app.get('/api/admin/exportar', auth, async (req, res) => {
+  app.get('/api/admin/exportar', auth('exportar'), async (req, res) => {
     if (!sa) return res.status(503).send('sin-service-key');
     const { data, error } = await sa.rpc('admin_resumen', { dias: dias(req) });
     if (error) return res.status(500).send(error.message);

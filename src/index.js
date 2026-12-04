@@ -10,6 +10,8 @@ const { registrarRutas: registrarStats } = require('./stats');
 const { registrarRutas: registrarShare } = require('./share');
 const { reclasificarTodo } = require('./reclasificar');
 const { registrarRutas: registrarServicios } = require('./servicios');
+const { registrarRutas: registrarSeo } = require('./seo');
+const { registrarRutas: registrarAdminPlus } = require('./adminplus');
 const { limitador, tokenAdminValido, CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
 
 const app = express();
@@ -172,7 +174,7 @@ app.get('/api/config', (req, res) => {
 
 // GET /api/health
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: '3.0.0', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
+  res.json({ ok: true, version: '3.1.0', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
 });
 
 // POST /api/fetch — actualizar ahora.
@@ -189,6 +191,8 @@ app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req,
 });
 
 registrarServicios(app);   // /api/deportes y /api/indicadores
+registrarSeo(app);
+registrarAdminPlus(app);   // panel: noticias, reportes, duplicados, indicadores, avisos, sistema, seguridad         // robots.txt, sitemaps y páginas por ciudad/categoría
 
 // POST /api/reportar — los lectores avisan de duplicados, enlaces rotos o errores de clasificación
 const MOTIVOS = new Set(['duplicada', 'enlace_roto', 'categoria_incorrecta', 'ciudad_incorrecta', 'otro']);

@@ -19,6 +19,19 @@ function hace(iso) {
   return `hace ${Math.round(m / 1440)} d`;
 }
 
+// Datos estructurados para Google (NewsArticle). Se escapa "<" para que nada cierre el script.
+function ldNoticia(n, selfUrl, imagen) {
+  const o = {
+    '@context': 'https://schema.org', '@type': 'NewsArticle', mainEntityOfPage: { '@type': 'WebPage', '@id': selfUrl },
+    headline: String(n.titulo || '').slice(0, 110), description: corta(n.resumen || '', 200), image: [imagen],
+    datePublished: n.publicado_en, dateModified: n.publicado_en, inLanguage: 'es-EC', isAccessibleForFree: true,
+    author: { '@type': 'Organization', name: n.fuente_nombre || 'EcuaNews' },
+    publisher: { '@type': 'Organization', name: 'EcuaNews', logo: { '@type': 'ImageObject', url: FRONT() + 'favicon-32.png' } },
+    articleSection: n.categoria || 'general', contentLocation: n.ciudad_label || 'Ecuador', isBasedOn: n.url,
+  };
+  return JSON.stringify(o).replace(/</g, '\\u003c');
+}
+
 function pagina({ n, selfUrl, apiOrigin }) {
   const f = FRONT();
   const titulo = n ? n.titulo : 'EcuaNews — Noticias de Ecuador';
@@ -31,7 +44,9 @@ function pagina({ n, selfUrl, apiOrigin }) {
 <html lang="es"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(titulo)} — EcuaNews</title>
-<meta name="robots" content="noindex">
+<meta name="robots" content="${n ? 'index,follow,max-image-preview:large' : 'noindex'}">
+<link rel="canonical" href="${esc(selfUrl)}">${n ? `
+<script type="application/ld+json">${ldNoticia(n, selfUrl, imagen)}</script>` : ''}
 <meta name="description" content="${esc(desc)}">
 <meta property="og:type" content="article"><meta property="og:site_name" content="EcuaNews">
 <meta property="og:title" content="${esc(titulo)}"><meta property="og:description" content="${esc(desc)}">
@@ -114,14 +129,13 @@ ${n ? `<article class="card">${n.img_url ? `<img src="${esc(n.img_url)}" alt="" 
 }
 
 function registrarRutas(app) {
-  app.set('trust proxy', true);
   app.get('/n/:id', async (req, res) => {
     const apiOrigin = `${req.protocol}://${req.get('host')}`;
     const selfUrl = `${apiOrigin}${req.originalUrl}`;
     let n = null;
     try {
       const id = String(req.params.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
-      const { data } = await supabase.from('noticias').select('id,titulo,resumen,url,img_url,fuente_nombre,ciudad_label,publicado_en').eq('id', id).maybeSingle();
+      const { data } = await supabase.from('noticias').select('id,titulo,resumen,url,img_url,fuente_nombre,ciudad_label,categoria,publicado_en').eq('id', id).maybeSingle();
       n = data || null;
     } catch (e) { /* se muestra la página genérica */ }
     res.status(n ? 200 : 404).set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'public, max-age=300').send(pagina({ n, selfUrl, apiOrigin }));

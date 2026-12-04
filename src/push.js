@@ -135,6 +135,17 @@ async function enviarAlertasUrgentes() {
   console.log(`🔔 Push: ${enviadas} notificaciones enviadas`);
 }
 
+// Aviso manual desde el panel administrativo
+async function enviarManual({ titulo, cuerpo, url, ciudades }) {
+  const { data: subs, error } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades');
+  if (error) throw new Error(error.message);
+  const destino = (subs || []).filter(s => !ciudades?.length || !s.ciudades?.length || s.ciudades.some(c => ciudades.includes(c)));
+  const payload = { title: titulo, body: cuerpo, url: url || 'https://rdm-tv.github.io/EcuaNews/', tag: 'aviso-' + Date.now() };
+  let enviadas = 0;
+  for (let i = 0; i < destino.length; i += 50) enviadas += (await Promise.all(destino.slice(i, i + 50).map(s => enviarA(s, payload)))).filter(Boolean).length;
+  return { dispositivos: destino.length, enviadas };
+}
+
 // ── Rutas API ────────────────────────────────────────────────────────────────
 function registrarRutas(app) {
   app.get('/api/push/key', (req, res) => res.json({ ok: true, publicKey: VAPID_PUBLIC_KEY, activo }));
@@ -176,4 +187,4 @@ function registrarRutas(app) {
   });
 }
 
-module.exports = { enviarAlertasUrgentes, registrarRutas, evaluar, agrupar, esClaveUrgente };
+module.exports = { enviarAlertasUrgentes, enviarManual, registrarRutas, evaluar, agrupar, esClaveUrgente };

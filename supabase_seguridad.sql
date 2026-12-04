@@ -51,6 +51,24 @@ insert into public.indicadores (clave, etiqueta, unidad, orden) values
   ('inflacion',        'Inflación anual',             '%',          90)
 on conflict (clave) do nothing;
 
+-- ── PASO 3c · Panel administrativo: atención de reportes y registro de auditoría ──
+alter table public.reportes add column if not exists estado       text not null default 'pendiente' check (estado in ('pendiente','resuelto','descartado'));
+alter table public.reportes add column if not exists resuelto_por text;
+alter table public.reportes add column if not exists resuelto_en  timestamptz;
+create index if not exists reportes_estado_idx on public.reportes (estado, creado_en desc);
+
+create table if not exists public.auditoria (            -- quién hizo qué en el panel (solo lo lee/escribe el servidor)
+  id        bigint generated always as identity primary key,
+  creado_en timestamptz not null default now(),
+  rol       text not null,
+  accion    text not null,
+  objetivo  text,
+  detalle   text,
+  ip        text
+);
+alter table public.auditoria enable row level security;
+create index if not exists auditoria_creado_idx on public.auditoria (creado_en desc);
+
 -- ════════════════════════════════════════════════════════════════════════════
 -- PASO 4 · PERMISOS SEGUROS  (hazlo SOLO cuando el paso previo esté confirmado)
 --
