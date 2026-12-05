@@ -45,7 +45,7 @@ test('fuentes nuevas: configuradas, sin ids repetidos y las de alerta se evalúa
   const ids = FEEDS.map(f => f.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const id of ['inocar_eventos', 'igepn_ultimos', 'tsunami_ptwc', 'ecu911', 'defensa', 'salud_msp', 'iess', 'informanta', 'poderinformativo_fb']) assert.ok(ids.includes(id), id);
-  assert.deepEqual(SOLO_ALERTAS.sort(), ['igepn_ultimos', 'inocar_eventos', 'tsunami_ptwc']);
+  assert.deepEqual([...SOLO_ALERTAS].sort(), ['igepn_ultimos', 'igepn_x', 'inocar_eventos', 'tsunami_ptwc']);
   for (const id of SOLO_ALERTAS) assert.ok(OFICIALES.includes(id));
   assert.ok(!OFICIALES.includes('iess'));              // el IESS es solo noticias
   assert.equal(FEEDS.find(f => f.id === 'olamanta_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZZ9F5H414M.rss');
@@ -69,4 +69,32 @@ test('politepaul: si el feed es de InforManta no se publica como IG-EPN', () => 
   assert.equal(v.ok, false); assert.equal(v.duenio.id, 'informanta');
   assert.equal(verificarFacebook(ig, { title: 'Noticias IG-EPN', items: [] }, FEEDS).ok, true);
   assert.equal(verificarFacebook(ig, { title: 'Feed', items: [] }, FEEDS).ok, null);   // sin pistas + estricto → no se publica
+});
+
+test('feeds de politepaul: nueve direcciones, sin repetir y cada una con su medio', () => {
+  const esperadas = { igepn_x: 'Nf7rnxlIeE1u', andersonboscan: 'Pym9AQN1EOqv', ecuavisa_x: 'MCaSdyjSkxh8', teleamazonas_x: 'GwBmAqKhRy1Z', ecuadorinmediato: 'siOjozbuhXDl', lahistoria: 'ZnLwyWxtCWPj', laposta: 'nvGeo8S8uAUr', eldato: 'aHiq4EZnJSOO', expreso_x: 'SFjYYrM2B1s8' };
+  for (const [id, code] of Object.entries(esperadas)) assert.equal(FEEDS.find(f => f.id === id).url, `https://politepaul.com/fd/${code}.xml`, id);
+  const urls = FEEDS.filter(f => f.url.includes('politepaul')).map(f => f.url);
+  assert.equal(new Set(urls).size, urls.length);
+  assert.equal(FEEDS.find(f => f.id === 'igepn_x').soloAlertas, true);
+  // Ecuavisa, Teleamazonas y Expreso ya existían: el feed nuevo guarda las notas con el medio original
+  for (const [id, base] of [['ecuavisa_x', 'ecuavisa'], ['teleamazonas_x', 'teleamazonas'], ['expreso_x', 'expreso']]) { assert.equal(FEEDS.find(f => f.id === id).comparte, base); assert.ok(FEEDS.find(f => f.id === base)); }
+});
+test('politepaul: un feed cruzado (Teleamazonas en la URL de Ecuavisa) se guarda con el medio correcto', () => {
+  const eva = FEEDS.find(f => f.id === 'ecuavisa_x');
+  const v = verificarFacebook(eva, { title: 'Teleamazonas', items: [{ link: 'https://x.com/teleamazonasec/status/1' }] }, FEEDS);
+  assert.equal(v.ok, false); assert.equal(v.duenio.id, 'teleamazonas_x');
+  assert.equal(verificarFacebook(eva, { title: 'Ecuavisa', items: [] }, FEEDS).ok, true);
+});
+test('emergencias: un tuit del IG-EPN con "evento sísmico" y magnitud se evalúa', () => {
+  assert.equal(evaluar('Evento sísmico M 5.1 Esmeraldas #IGEPN', '').nivel, 3);
+  assert.equal(evaluar('Evento sísmico, magnitud 4.5, cerca de Quito', '').nivel, 2);
+});
+test('guardar de nuevo una noticia no borra la imagen ya completada', () => {
+  const { separarPorImagen } = require('../src/imgutil');
+  const lotes = separarPorImagen([{ id: 1, img_url: 'https://i/a.jpg', titulo: 'a' }, { id: 2, img_url: null, titulo: 'b' }]);
+  assert.equal(lotes.length, 2);
+  assert.ok('img_url' in lotes[0][0]);
+  assert.ok(!('img_url' in lotes[1][0]));          // sin imagen → la columna no se envía, así no se pisa
+  assert.equal(separarPorImagen([]).length, 0);
 });
