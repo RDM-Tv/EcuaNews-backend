@@ -51,6 +51,16 @@ test('fuentes nuevas: configuradas, sin ids repetidos y las de alerta se evalúa
   assert.equal(FEEDS.find(f => f.id === 'olamanta_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZZ9F5H414M.rss');
   assert.equal(FEEDS.find(f => f.id === 'informatemanabi_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZZH52NtGiB.rss');
   assert.equal(FEEDS.find(f => f.id === 'poderinformativo_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZda5COzBxy.rss');
+  const inf = FEEDS.find(f => f.id === 'informanta');
+  assert.equal(inf.url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZdb89cm1DO.rss');
+  assert.equal(inf.fb, true);
+  assert.ok(inf.verifica.test('InforManta on Facebook'));
+  assert.ok(!FEEDS.some(f => f.id === 'sondemanta'));
+});
+test('las fuentes que Render no puede leer son portales de consulta directa, no fallas', () => {
+  for (const id of ['iess', 'inocar', 'igepn_ultimos']) assert.equal(FEEDS.find(f => f.id === id).referencia, true, id);
+  assert.ok(FEEDS.find(f => f.id === 'igepn_sismos').alt[0].includes('politepaul.com'));
+  assert.ok(FEEDS.find(f => f.id === 'igepn').alt[0].includes('politepaul.com'));
 });
 test('politepaul: si el feed es de InforManta no se publica como IG-EPN', () => {
   const ig = FEEDS.find(f => f.id === 'igepn');

@@ -15,10 +15,6 @@ test('IG-EPN usa el RSS alternativo www2 y conserva respaldo del dominio oficial
   assert.equal(sismos.activo, true);
 });
 
-test('Radio Son de Manta usa la ruta /site/ y no el feed que devuelve 404', () => {
-  const radio = FEEDS.find(f => f.id === 'sondemanta');
-  assert.ok(radio);
-  assert.match(radio.url, /^https:\/\/radiosondemanta\.com\.ec\/site\//);
-  assert.equal(radio.html.url, radio.url);
-  assert.equal(radio.activo, true);
+test('Radio Son de Manta fue eliminada de las fuentes', () => {
+  assert.equal(FEEDS.find(f => f.id === 'sondemanta'), undefined);
 });

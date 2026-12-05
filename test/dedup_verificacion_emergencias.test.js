@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { urlCanonica, tituloClave, idsDuplicados } = require('../src/dedup');
 const { verificarFacebook, hostDesalineado, construirDuenos } = require('../src/verificar');
 const { evaluar } = require('../src/emergencias');
-const { primeraImagenHtml } = require('../src/fetcher');
+const { primeraImagenHtml } = require('../src/imgutil');
 const { FEEDS } = require('../src/feeds.config');
 
 const fila = (id, titulo, url, o = {}) => ({ id, titulo, url, fuente_id: 'x', resumen: '', img_url: null, publicado_en: '2026-12-04T10:00:00Z', ...o });
