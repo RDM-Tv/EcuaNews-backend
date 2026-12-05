@@ -8,9 +8,11 @@
 const hostDe = u => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
 
 // host → ids de las fuentes que legítimamente publican en ese sitio
+// Sitios que NO pertenecen a ningún medio (redes sociales, acortadores, generadores de RSS): nunca descartan una nota
+const COMPARTIDOS = new Set(['x.com', 'twitter.com', 'facebook.com', 'fb.com', 'instagram.com', 'youtube.com', 'youtu.be', 't.co', 'tiktok.com', 'bit.ly', 'politepaul.com', 'fetchrss.com']);
 function construirDuenos(FEEDS) {
   const m = new Map();
-  const add = (h, id) => { h = String(h || '').toLowerCase().replace(/^www\./, ''); if (!h) return; if (!m.has(h)) m.set(h, new Set()); m.get(h).add(id); };
+  const add = (h, id) => { h = String(h || '').toLowerCase().replace(/^www\./, ''); if (!h || COMPARTIDOS.has(h)) return; if (!m.has(h)) m.set(h, new Set()); m.get(h).add(id); };
   for (const f of FEEDS) {
     if (f.fb) continue;                              // las páginas de Facebook enlazan a facebook.com: no se usan para esta regla
     add(f.bing, f.id); add(f.html && f.html.host, f.id); add(hostDe(f.url), f.id);

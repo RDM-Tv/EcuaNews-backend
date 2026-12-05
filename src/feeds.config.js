@@ -37,6 +37,16 @@ const FEEDS = [
 { id:'laposta', name:'La Posta', url:'https://politepaul.com/fd/nvGeo8S8uAUr.xml', alt:[], verifica:/la\s*-?\s*posta|laposta/i, ciudad_base:null, tipo:'rss', activo:true },
 { id:'eldato', name:'El Dato', url:'https://politepaul.com/fd/aHiq4EZnJSOO.xml', alt:[], verifica:/el\s*-?\s*dato|eldato/i, ciudad_base:null, tipo:'rss', activo:true },
 { id:'expreso_x', name:'Diario Expreso (feed adicional)', comparte:'expreso', url:'https://politepaul.com/fd/SFjYYrM2B1s8.xml', alt:[], verifica:/expreso/i, ciudad_base:null, tipo:'rss', activo:true },
+// ── Más feeds de politepaul (organismos del Estado). `comparte`: se guardan con el nombre de la fuente que ya existía ──
+{ id:'inamhi_x', name:'INAMHI (feed adicional)', comparte:'inamhi', url:'https://politepaul.com/fd/nZRPtDI93ekM.xml', alt:[], verifica:/inamhi/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'iess_x', name:'IESS (feed adicional)', comparte:'iess', url:'https://politepaul.com/fd/Cj4ByjqApdfz.xml', alt:[], verifica:/(^|[^a-z])iess([^a-z]|$)/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'salud_msp_x', name:'MSP (feed adicional)', comparte:'salud_msp', url:'https://politepaul.com/fd/XarIMFm3Ijhf.xml', alt:[], verifica:/(^|[^a-z])msp([^a-z]|$)|ministerio de salud|salud\.gob/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'policia_nacional', name:'Policía Nacional del Ecuador', url:'https://politepaul.com/fd/6X5hq6h3EPzO.xml', alt:[], verifica:/polic[ií]a/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'defensa_x', name:'Ministerio de Defensa (feed adicional)', comparte:'defensa', url:'https://politepaul.com/fd/UOCHQK8Up4As.xml', alt:[], verifica:/defensa/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'biess', name:'BIESS', url:'https://politepaul.com/fd/9AWjQGK3o5sL.xml', alt:[], verifica:/biess/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'ant', name:'Agencia Nacional de Tránsito (ANT)', url:'https://politepaul.com/fd/0CF39k8nDJmh.xml', alt:[], verifica:/(^|[^a-z])ant([^a-z]|$)|agencia nacional de tr[aá]nsito/i, ciudad_base:null, tipo:'rss', activo:true },
+// Presidencia: solo se tiene el perfil de X (no es un feed RSS). Queda como portal de consulta directa hasta tener un feed.
+{ id:'presidencia', name:'Presidencia del Ecuador (X)', url:'https://x.com/Presidencia_Ec', alt:[], ciudad_base:null, tipo:'rss', activo:true, referencia:true },
 // ── NACIONALES ──────────────────────────────────────────────────────────────
 { id:'eluniverso',   name:'El Universo',    url:'https://www.eluniverso.com/arc/outboundfeeds/rss/?outputType=xml', alt:[], bing:'eluniverso.com',   ciudad_base:null,        tipo:'rss', activo:true },
 { id:'elcomercio',   name:'El Comercio',    url:'https://www.elcomercio.com/feed/',      alt:[], bing:'elcomercio.com',   ciudad_base:'quito',     tipo:'rss', activo:true },
