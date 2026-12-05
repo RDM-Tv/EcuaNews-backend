@@ -98,3 +98,20 @@ test('guardar de nuevo una noticia no borra la imagen ya completada', () => {
   assert.ok(!('img_url' in lotes[1][0]));          // sin imagen → la columna no se envía, así no se pisa
   assert.equal(separarPorImagen([]).length, 0);
 });
+
+test('enlace de cada nota: usa <link>, <guid> o la dirección del texto; nunca la del feed', () => {
+  const { enlaceDeItem } = require('../src/enlaces');
+  assert.equal(enlaceDeItem({ link: 'https://x.com/a/status/1' }), 'https://x.com/a/status/1');
+  assert.equal(enlaceDeItem({ link: '', guid: 'https://x.com/a/status/2' }), 'https://x.com/a/status/2');
+  assert.equal(enlaceDeItem({ guid: '1234567', content: '<p>Nota: <a href="https://www.ecuavisa.com/noticias/n-1">leer</a></p>' }), 'https://www.ecuavisa.com/noticias/n-1');
+  assert.equal(enlaceDeItem({ guid: 'abc', contentSnippet: 'Mira esto https://www.expreso.ec/nota-9. pic.twitter.com/zzz' }), 'https://www.expreso.ec/nota-9');
+  assert.equal(enlaceDeItem({ guid: 'abc', contentSnippet: 'solo texto y pic.twitter.com/zzz https://pbs.twimg.com/m.jpg' }), null);
+  assert.equal(enlaceDeItem({}), null);
+});
+test('red: los fallos pasajeros se reintentan, los demás no', () => {
+  const { esErrorDeRed } = require('../src/http');
+  assert.equal(esErrorDeRed({ code: 'ETIMEDOUT' }), true);
+  assert.equal(esErrorDeRed({ code: 'ENETUNREACH', message: 'x' }), true);
+  assert.equal(esErrorDeRed({ message: 'stream has been aborted' }), true);
+  assert.equal(esErrorDeRed({ message: 'Request failed with status code 403' }), false);
+});
