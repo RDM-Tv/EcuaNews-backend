@@ -16,4 +16,15 @@ function primeraImagenHtml(html) {
   return null;
 }
 
-module.exports = { IMG_BASURA, absoluta, primeraImagenHtml };
+// Al guardar de nuevo una noticia que ya existe, NO se debe pisar con vacío la imagen que ya se completó
+// desde la página de la nota. Las que vienen sin imagen se guardan sin la columna img_url (así no se toca).
+function separarPorImagen(noticias) {
+  const conImg = [], sinImg = [];
+  for (const n of noticias) {
+    if (n.img_url) conImg.push(n);
+    else { const { img_url, ...resto } = n; sinImg.push(resto); }
+  }
+  return [conImg, sinImg].filter(l => l.length);
+}
+
+module.exports = { IMG_BASURA, absoluta, primeraImagenHtml, separarPorImagen };

@@ -27,6 +27,16 @@ const FEEDS = [
 { id:'defensa', name:'Ministerio de Defensa', url:'https://www.defensa.gob.ec/noticias/feed/', alt:['https://www.defensa.gob.ec/feed/'], bing:'defensa.gob.ec', html:{ url:'https://www.defensa.gob.ec/noticias/', host:'defensa.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
 { id:'salud_msp', name:'Ministerio de Salud Pública', url:'https://www.salud.gob.ec/noticias/feed/', alt:['https://www.salud.gob.ec/feed/'], bing:'salud.gob.ec', html:{ url:'https://www.salud.gob.ec/noticias/', host:'salud.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true },
 { id:'iess', name:'IESS', url:'https://www.iess.gob.ec/feed/', alt:['https://www.iess.gob.ec/?feed=rss2'], bing:'iess.gob.ec', html:{ url:'https://www.iess.gob.ec/', host:'iess.gob.ec' }, ciudad_base:null, tipo:'rss', activo:true, referencia:true },
+// ── Feeds de politepaul (cuentas de redes de medios y periodistas). `comparte`: las notas se guardan con el medio original ──
+{ id:'igepn_x', name:'IG-EPN (cuenta de X)', url:'https://politepaul.com/fd/Nf7rnxlIeE1u.xml', alt:[], verifica:/ig-?epn|igecuador|instituto geof[ií]sico/i, ciudad_base:null, tipo:'rss', activo:true, soloAlertas:true },
+{ id:'andersonboscan', name:'Anderson Boscán', url:'https://politepaul.com/fd/Pym9AQN1EOqv.xml', alt:[], verifica:/anderson\s*-?\s*bosc[aá]n|andersonboscan/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'ecuavisa_x', name:'Ecuavisa (feed adicional)', comparte:'ecuavisa', url:'https://politepaul.com/fd/MCaSdyjSkxh8.xml', alt:[], verifica:/ecuavisa/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'teleamazonas_x', name:'Teleamazonas (feed adicional)', comparte:'teleamazonas', url:'https://politepaul.com/fd/GwBmAqKhRy1Z.xml', alt:[], verifica:/tele\s*amazonas/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'ecuadorinmediato', name:'Ecuador Inmediato', url:'https://politepaul.com/fd/siOjozbuhXDl.xml', alt:[], verifica:/ecuador\s*-?\s*inmediato|ecuadorinmediato/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'lahistoria', name:'La Historia', url:'https://politepaul.com/fd/ZnLwyWxtCWPj.xml', alt:[], verifica:/la\s*-?\s*historia|lahistoria/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'laposta', name:'La Posta', url:'https://politepaul.com/fd/nvGeo8S8uAUr.xml', alt:[], verifica:/la\s*-?\s*posta|laposta/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'eldato', name:'El Dato', url:'https://politepaul.com/fd/aHiq4EZnJSOO.xml', alt:[], verifica:/el\s*-?\s*dato|eldato/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'expreso_x', name:'Diario Expreso (feed adicional)', comparte:'expreso', url:'https://politepaul.com/fd/SFjYYrM2B1s8.xml', alt:[], verifica:/expreso/i, ciudad_base:null, tipo:'rss', activo:true },
 // ── NACIONALES ──────────────────────────────────────────────────────────────
 { id:'eluniverso',   name:'El Universo',    url:'https://www.eluniverso.com/arc/outboundfeeds/rss/?outputType=xml', alt:[], bing:'eluniverso.com',   ciudad_base:null,        tipo:'rss', activo:true },
 { id:'elcomercio',   name:'El Comercio',    url:'https://www.elcomercio.com/feed/',      alt:[], bing:'elcomercio.com',   ciudad_base:'quito',     tipo:'rss', activo:true },

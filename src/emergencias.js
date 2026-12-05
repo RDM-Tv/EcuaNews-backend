@@ -4,7 +4,7 @@
 // (y no un proyecto, un taller, un simulacro o un informe de rutina).
 
 // Fuentes (ids de feeds.config.js) cuyas publicaciones se evalúan como posibles emergencias
-const OFICIALES = ['igepn', 'igepn_sismos', 'igepn_mapa_sismos', 'igepn_ultimos', 'gestion_riesgos', 'alertas_ecuador', 'alertas_sgr',
+const OFICIALES = ['igepn', 'igepn_sismos', 'igepn_mapa_sismos', 'igepn_ultimos', 'igepn_x', 'gestion_riesgos', 'alertas_ecuador', 'alertas_sgr',
   'inamhi', 'inamhi_alertas', 'inocar', 'inocar_tsunamis', 'inocar_eventos', 'tsunami_ptwc', 'ecu911', 'defensa', 'salud_msp'];
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ.,%\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -29,7 +29,7 @@ function evaluar(titulo, resumen) {
   const solo = norm(titulo);
   if (NEGATIVOS.test(solo) || SIN_AMENAZA.test(t)) return { nivel: 0, motivo: 'proyecto, taller, simulacro o informe de rutina' };
   const mag = magnitud(t);
-  if (/\b(sismo|temblor|terremoto)\b/.test(t) && mag != null) {
+  if (/\b(sismo|sismos|sismico|sismica|temblor|terremoto)\b/.test(t) && mag != null) {
     if (mag >= 5) return { nivel: 3, motivo: `sismo de magnitud ${mag}` };
     if (mag >= 4.5) return { nivel: 2, motivo: `sismo de magnitud ${mag}` };
     return { nivel: 1, motivo: `sismo de magnitud ${mag}` };

@@ -9,7 +9,7 @@ const { enviarAlertasUrgentes } = require('./push');
 const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
 const { registrarCiclo, limpiarAntiguos } = require('./stats');
 const { traerPorHtml, traerTabla } = require('./html');
-const { primeraImagenHtml } = require('./imgutil');
+const { primeraImagenHtml, separarPorImagen } = require('./imgutil');
 const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
@@ -141,6 +141,9 @@ async function processFeed(feed) {
       else if (v.ok === null) { advertencia = `⚠️ ${v.motivo}`; console.warn(`  ⚠️ ${feed.name}: ${v.motivo}`); }
     }
 
+    // Feeds adicionales de un medio que ya existe (comparte:'ecuavisa'): las notas se guardan con el nombre del medio original
+    if (destino.comparte) destino = FEEDS.find(f => f.id === destino.comparte) || destino;
+
     const items = (parsed.items || []).slice(0, 20);
     const noticias = [];
     let antiguas = 0, desalineadas = 0, duplicadas = 0;
@@ -153,7 +156,7 @@ async function processFeed(feed) {
       if (!link) continue;                                       // enlace inválido o de protocolo no permitido
       if (/news\.google\.com/i.test(link)) continue;          // nunca guardar enlaces de redirección de Google
       if (!rutaOk(feed, link)) continue;                         // sección del sitio que no corresponde a esta fuente
-      if (hostDesalineado(feed, link, DUENOS)) { desalineadas++; continue; }   // la nota es del sitio de OTRO medio: no se publica con este nombre
+      if (hostDesalineado(destino, link, DUENOS)) { desalineadas++; continue; }   // la nota es del sitio de OTRO medio: no se publica con este nombre
       const resumen = limpiarTexto(stripHtml(item.contentSnippet || item.summary || item.content || '')).slice(0, 400);
       if (feed.filtro && !feed.filtro.test(`${titulo} ${resumen}`)) continue;   // p. ej. avisos del Pacífico que no mencionan Ecuador
       const pubDate = item.pubDate || item.isoDate;
@@ -186,10 +189,10 @@ async function processFeed(feed) {
     }
 
     if (noticias.length > 0) {
-      const { error } = await supabase
-        .from('noticias')
-        .upsert(noticias, { onConflict: 'id', ignoreDuplicates: false });
-      if (error) throw new Error(`Supabase: ${error.message}`);
+      for (const lote of separarPorImagen(noticias)) {
+        const { error } = await supabase.from('noticias').upsert(lote, { onConflict: 'id', ignoreDuplicates: false });
+        if (error) throw new Error(`Supabase: ${error.message}`);
+      }
     }
 
     result.ok = true;
