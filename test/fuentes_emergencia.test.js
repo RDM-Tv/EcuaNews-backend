@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { parseUsgs, parseEmsc, parseGeofon, combinar, enEcuador } = require('../src/sismos');
 const { filasDeTabla } = require('../src/html');
 const { evaluar, OFICIALES } = require('../src/emergencias');
-const { verificarFacebook } = require('../src/verificar');
+const { verificarFacebook, construirDuenos, hostDesalineado } = require('../src/verificar');
 const { FEEDS, SOLO_ALERTAS } = require('../src/feeds.config');
 
 const t0 = Date.parse('2026-12-04T15:00:00Z');
@@ -114,4 +114,29 @@ test('red: los fallos pasajeros se reintentan, los demás no', () => {
   assert.equal(esErrorDeRed({ code: 'ENETUNREACH', message: 'x' }), true);
   assert.equal(esErrorDeRed({ message: 'stream has been aborted' }), true);
   assert.equal(esErrorDeRed({ message: 'Request failed with status code 403' }), false);
+});
+
+test('feeds de politepaul de organismos: ocho direcciones y Presidencia solo como portal', () => {
+  const esperadas = { inamhi_x: 'nZRPtDI93ekM', iess_x: 'Cj4ByjqApdfz', salud_msp_x: 'XarIMFm3Ijhf', policia_nacional: '6X5hq6h3EPzO', defensa_x: 'UOCHQK8Up4As', biess: '9AWjQGK3o5sL', ant: '0CF39k8nDJmh' };
+  for (const [id, code] of Object.entries(esperadas)) assert.equal(FEEDS.find(f => f.id === id).url, `https://politepaul.com/fd/${code}.xml`, id);
+  for (const [id, base] of [['inamhi_x', 'inamhi'], ['iess_x', 'iess'], ['salud_msp_x', 'salud_msp'], ['defensa_x', 'defensa']]) { assert.equal(FEEDS.find(f => f.id === id).comparte, base); assert.ok(FEEDS.find(f => f.id === base)); }
+  const pres = FEEDS.find(f => f.id === 'presidencia');
+  assert.equal(pres.referencia, true);                        // x.com/Presidencia_Ec no es un feed: no se intenta leer
+  const urls = FEEDS.filter(f => f.url.includes('politepaul')).map(f => f.url);
+  assert.equal(new Set(urls).size, urls.length);
+});
+test('x.com no es "de" ningún medio: los tuits de un feed no se descartan por existir el perfil de Presidencia', () => {
+  const d = construirDuenos(FEEDS);
+  assert.equal(d.has('x.com'), false);
+  assert.equal(hostDesalineado(FEEDS.find(f => f.id === 'laposta'), 'https://x.com/laposta_ec/status/1', d), false);
+  assert.equal(hostDesalineado(FEEDS.find(f => f.id === 'inamhi'), 'https://www.inamhi.gob.ec/alerta-1/', d), false);
+});
+test('verificación de los feeds de organismos', () => {
+  const iess = FEEDS.find(f => f.id === 'iess_x');
+  assert.ok(iess.verifica.test('https://x.com/iess_ecuador/status/1'));
+  assert.ok(!iess.verifica.test('https://x.com/biess_ec/status/1'));
+  const ant = FEEDS.find(f => f.id === 'ant');
+  assert.ok(ant.verifica.test('https://x.com/ant_ecuador/status/1'));
+  const v = verificarFacebook(FEEDS.find(f => f.id === 'biess'), { title: 'BIESS', items: [] }, FEEDS);
+  assert.equal(v.ok, true);
 });
