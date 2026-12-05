@@ -44,7 +44,7 @@ function extraerImagen(html, base) {
   ];
   for (const re of pats) { const m = h.match(re); if (m) { const u = valida(m[1].replace(/\\\//g, '/'), base); if (u) return u; } }
   // último recurso: primera foto grande del artículo
-  const { primeraImagenHtml } = require('./fetcher');
+  const { primeraImagenHtml } = require('./imgutil');
   const art = (/<article[\s\S]*?<\/article>/i.exec(h) || [h])[0];
   const u = primeraImagenHtml(art);
   return u ? valida(u, base) : null;

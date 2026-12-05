@@ -9,27 +9,11 @@ const { enviarAlertasUrgentes } = require('./push');
 const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
 const { registrarCiclo, limpiarAntiguos } = require('./stats');
 const { traerPorHtml, traerTabla } = require('./html');
+const { primeraImagenHtml } = require('./imgutil');
 const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
 const { supabase } = require('./db');
-
-// Imágenes que NO son la foto de la nota (logos, íconos, píxeles de rastreo, avatares…)
-const IMG_BASURA = /(logo|favicon|placeholder|sprite|default[-_]|avatar|gravatar|emoji|pixel|1x1|blank|spacer|tracking|badge|\/icons?\/|doubleclick|feedburner)/i;
-const absoluta = u => { try { const p = new URL(String(u).replace(/&amp;/g, '&')); return /^https?:$/.test(p.protocol) ? p.href : null; } catch (e) { return null; } };
-
-// Primera imagen real dentro del HTML de la nota: src, data-src (carga diferida) o srcset, con o sin extensión en la URL
-function primeraImagenHtml(html) {
-  const tags = String(html || '').match(/<img\b[^>]*>/gi) || [];
-  for (const tag of tags) {
-    const attr = n => { const m = new RegExp(`\\b${n}=["']([^"']+)["']`, 'i').exec(tag); return m ? m[1] : ''; };
-    const w = parseInt(attr('width'), 10), h = parseInt(attr('height'), 10);
-    if ((w && w < 80) || (h && h < 80)) continue;                      // íconos y píxeles
-    const cand = [attr('data-src'), attr('data-lazy-src'), attr('data-original'), attr('src'), (attr('srcset') || attr('data-srcset')).split(',')[0].trim().split(/\s+/)[0]];
-    for (const c of cand) { const u = absoluta(c); if (u && !IMG_BASURA.test(u.split('/').pop() || '') && !/^data:/i.test(c)) return u; }
-  }
-  return null;
-}
 
 function extractImage(item) {
   if (item.htmlImage) return item.htmlImage;
@@ -291,4 +275,4 @@ if (require.main === module) {
   fetchAll().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { primeraImagenHtml, extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk };
+module.exports = { extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk };
