@@ -10,6 +10,7 @@ const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
 const { registrarCiclo, limpiarAntiguos } = require('./stats');
 const { traerPorHtml, traerTabla } = require('./html');
 const { primeraImagenHtml, separarPorImagen } = require('./imgutil');
+const { enlaceDeItem } = require('./enlaces');
 const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
@@ -146,19 +147,22 @@ async function processFeed(feed) {
 
     const items = (parsed.items || []).slice(0, 20);
     const noticias = [];
-    let antiguas = 0, desalineadas = 0, duplicadas = 0;
+    let antiguas = 0, desalineadas = 0, duplicadas = 0, invalidas = 0, filtradas = 0, muestra = '';
+    const vistos = new Set();                                   // un mismo lote no puede traer dos veces la misma nota
 
     for (const item of items) {
       const titulo = normalizarTitulo(limpiarTexto(item.title));
-      if (!titulo || titulo.length < 10) continue;
-
-      const link = urlSegura(item.link || item.guid || feed.url);
-      if (!link) continue;                                       // enlace inválido o de protocolo no permitido
+      const link = urlSegura(enlaceDeItem(item));                // <link>, <guid> o la primera dirección del texto (nunca la del propio feed)
+      if (!titulo || titulo.length < 10 || !link) {
+        invalidas++;
+        if (!muestra) muestra = `ej: título="${String(item.title || '').slice(0, 40)}" link="${String(item.link || '').slice(0, 50)}" guid="${String(item.guid || '').slice(0, 50)}"`;
+        continue;
+      }
       if (/news\.google\.com/i.test(link)) continue;          // nunca guardar enlaces de redirección de Google
-      if (!rutaOk(feed, link)) continue;                         // sección del sitio que no corresponde a esta fuente
+      if (!rutaOk(feed, link)) { filtradas++; continue; }        // sección del sitio que no corresponde a esta fuente
       if (hostDesalineado(destino, link, DUENOS)) { desalineadas++; continue; }   // la nota es del sitio de OTRO medio: no se publica con este nombre
       const resumen = limpiarTexto(stripHtml(item.contentSnippet || item.summary || item.content || '')).slice(0, 400);
-      if (feed.filtro && !feed.filtro.test(`${titulo} ${resumen}`)) continue;   // p. ej. avisos del Pacífico que no mencionan Ecuador
+      if (feed.filtro && !feed.filtro.test(`${titulo} ${resumen}`)) { filtradas++; continue; }   // p. ej. avisos del Pacífico que no mencionan Ecuador
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
@@ -183,7 +187,8 @@ async function processFeed(feed) {
         publicado_en: new Date(ts).toISOString(),
         creado_en: new Date().toISOString(),
       };
-      if (INDICE && INDICE.esDuplicada(nueva)) { duplicadas++; continue; }   // misma noticia ya guardada (misma URL o mismo titular)
+      if (vistos.has(nueva.id) || (INDICE && INDICE.esDuplicada(nueva))) { duplicadas++; continue; }
+      vistos.add(nueva.id);   // misma noticia ya guardada (misma URL o mismo titular)
       if (INDICE) INDICE.agregar(nueva);
       noticias.push(nueva);
     }
@@ -198,7 +203,7 @@ async function processFeed(feed) {
     result.ok = true;
     result.count = noticias.length;
     result.via = via;
-    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, info: [advertencia, infoHtml, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
+    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, duplicadas, filtradas, desalineadas, invalidas, soloAlertas: !!feed.soloAlertas, info: [advertencia, infoHtml, invalidas ? `${invalidas} sin título o enlace válido (${muestra})` : null, filtradas ? `${filtradas} omitidas por no corresponder (filtro del feed)` : null, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
     console.log(`  ✅ ${feed.name}: ${noticias.length} noticias${via !== 'directo' ? ` (vía ${via})` : ''}`);
   } catch (err) {
     result.error = err.message;
@@ -211,7 +216,7 @@ async function processFeed(feed) {
 // Estado actual de todas las fuentes (para el panel /admin.html)
 function getEstado() {
   return FEEDS.filter(f => f.activo).map(f => ({
-    id: f.id, nombre: f.name, sitio: f.bing || '', url: f.url, referencia: !!f.referencia,
+    id: f.id, nombre: f.name, sitio: f.bing || '', url: f.url, referencia: !!f.referencia, soloAlertas: !!f.soloAlertas,
     ...(ESTADO.get(f.id) || { ok: null, fails: 0, error: 'aún sin revisar' }),
   }));
 }

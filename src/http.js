@@ -22,9 +22,23 @@ const parser = new Parser({
   },
 });
 
-async function getText(url, extraHeaders = {}) {
+// Errores de red pasajeros (el servidor del feed no respondió un momento): vale la pena reintentar una vez
+const esErrorDeRed = e => /^(ETIMEDOUT|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ECONNABORTED|EAI_AGAIN|ECONNREFUSED)$/.test(String(e && (e.code || (e.errors && e.errors[0] && e.errors[0].code)))) ||
+  /aborted|socket hang up|timeout|ETIMEDOUT|ENETUNREACH/i.test(String(e && e.message));
+
+async function getText(url, extraHeaders = {}, intento = 1) {
+  try { return await getTextUnaVez(url, extraHeaders, intento); }
+  catch (e) {
+    if (intento >= 2 || !esErrorDeRed(e)) throw e;
+    await new Promise(r => setTimeout(r, 1500));          // espera breve y segundo intento (más tiempo)
+    return getText(url, extraHeaders, 2);
+  }
+}
+
+async function getTextUnaVez(url, extraHeaders = {}, intento = 1) {
   const res = await axios.get(url, {
-    timeout: 15000,
+    family: 4,                                              // Render no tiene IPv6: evita el error ENETUNREACH
+    timeout: intento === 1 ? 15000 : 25000,
     maxRedirects: 5,
     responseType: 'text',
     transformResponse: [d => d],
@@ -89,4 +103,4 @@ function bingImg(u) {
   return u;
 }
 
-module.exports = { fetchFeed, BROWSER_UA, bingUrl, bingReal, bingImg };
+module.exports = { fetchFeed, esErrorDeRed, BROWSER_UA, bingUrl, bingReal, bingImg };
