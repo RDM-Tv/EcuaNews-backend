@@ -42,10 +42,10 @@ function textoDelFeed(parsed) {
 
 // → { ok: true | false | null, duenio: feed | null, motivo }
 function verificarFacebook(feed, parsed, FEEDS) {
-  if (!feed.fb || !feed.verifica) return { ok: true, duenio: feed, motivo: '' };
+  if (!feed.verifica) return { ok: true, duenio: feed, motivo: '' };
   const h = textoDelFeed(parsed);
   if (feed.verifica.test(h)) return { ok: true, duenio: feed, motivo: '' };
-  const otros = FEEDS.filter(f => f.id !== feed.id && f.fb && f.verifica && f.verifica.test(h));
+  const otros = FEEDS.filter(f => f.id !== feed.id && f.verifica && f.verifica.test(h));
   if (otros.length === 1) return { ok: false, duenio: otros[0], motivo: `la URL configurada para "${feed.name}" en realidad pertenece a "${otros[0].name}"` };
   return { ok: null, duenio: feed, motivo: `no se pudo comprobar que esta URL pertenezca a "${feed.name}" (el canal se llama "${String(parsed.title || 'sin título').slice(0, 60)}")` };
 }

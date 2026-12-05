@@ -85,4 +85,52 @@ async function traerPorHtml(feed, supabase, makeId, maxNuevas = 12) {
   return { items, existentes: ids.filter(i => ya.has(i)).length, total: lista.length };
 }
 
-module.exports = { traerPorHtml, listar, meta, getHtml };
+
+// ── Páginas con TABLA de eventos (últimos sismos, eventos de tsunami…) ─────────
+// No tienen titulares con enlace: cada fila es un evento. Se arma un titular legible con las columnas
+// (p. ej. "Sismo de magnitud 4.6: Esmeraldas · 2026-12-04 10:12") y un enlace único por fila (?evento=…).
+const crypto = require('crypto');
+const celdas = tr => (tr.match(/<t[dh]\b[\s\S]*?<\/t[dh]>/gi) || []).map(c => strip(c));
+function fechaDeCeldas(cs) {
+  for (const c of cs) {
+    let m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/.exec(c);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}T${m[4].length === 5 ? m[4] + ':00' : m[4]}-05:00`;       // hora de Ecuador
+    m = /(\d{2})[\/-](\d{2})[\/-](\d{4})[ ,T]+(\d{2}:\d{2}(?::\d{2})?)/.exec(c);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}T${m[4].length === 5 ? m[4] + ':00' : m[4]}-05:00`;
+  }
+  return '';
+}
+function filasDeTabla(html, prefijo = '') {
+  const trs = String(html).match(/<tr\b[\s\S]*?<\/tr>/gi) || [];
+  let cab = null; const out = [];
+  for (const tr of trs) {
+    const cs = celdas(tr);
+    if (cs.length < 3) continue;
+    if (/<th\b/i.test(tr) && !cab) { cab = cs.map(c => c.toLowerCase()); continue; }
+    const iMag = cab ? cab.findIndex(c => /magnitud|mag\b|^m$|ml|mw/.test(c)) : -1;
+    const iLug = cab ? cab.findIndex(c => /referencia|ubicaci|lugar|localiz|regi[oó]n|zona|descripci/.test(c)) : -1;
+    let mag = iMag >= 0 ? cs[iMag] : (cs.find(c => /^[2-9](?:[.,]\d)?$/.test(c)) || '');
+    const lugar = iLug >= 0 ? cs[iLug] : '';
+    const resto = cs.filter((c, i) => i !== iMag && i !== iLug && c !== mag && c).join(' · ');
+    const titulo = /sismo/i.test(prefijo) && mag
+      ? `Sismo de magnitud ${mag.replace(',', '.')}${lugar ? ': ' + lugar : ''} · ${resto}`.replace(/\s+/g, ' ')
+      : `${prefijo}${cs.filter(Boolean).join(' · ')}`;
+    out.push({ title: titulo.slice(0, 240), clave: cs.join('|'), pubDate: fechaDeCeldas(cs) });
+  }
+  return out;
+}
+async function traerTabla(feed, supabase, makeId, maxNuevas = 12) {
+  const cfg = feed.html, html = await getHtml(cfg.url);
+  if (/^\s*<!doctype html/i.test(html) && /(just a moment|cf-chl|captcha)/i.test(html.slice(0, 4000))) throw new Error('el sitio pide verificación anti-bot');
+  const filas = filasDeTabla(html, cfg.prefijo || '').slice(0, 25);
+  if (!filas.length) throw new Error('no se encontraron filas de tabla (¿la página carga los datos con JavaScript?)');
+  const sep = cfg.url.includes('?') ? '&' : '?';
+  const lista = filas.map(f => ({ ...f, link: `${cfg.url}${sep}evento=${crypto.createHash('sha256').update(f.clave).digest('hex').slice(0, 14)}` }));
+  const ids = lista.map(x => makeId(feed.id, x.link));
+  const { data } = await supabase.from('noticias').select('id').in('id', ids);
+  const ya = new Set((data || []).map(x => x.id));
+  const items = lista.filter((x, i) => !ya.has(ids[i])).slice(0, maxNuevas).map(x => ({ title: x.title, link: x.link, contentSnippet: '', pubDate: x.pubDate, htmlImage: null }));
+  return { items, existentes: ids.filter(i => ya.has(i)).length, total: lista.length };
+}
+
+module.exports = { traerPorHtml, traerTabla, filasDeTabla, listar, meta, getHtml };

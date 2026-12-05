@@ -63,7 +63,8 @@ async function postToTelegram() {
     .limit(300);
   if (error) { console.error('Telegram/Supabase:', error.message); return; }
 
-  const nuevas = (data || []).filter(n => !vistas.has(n.id));
+  const { SOLO_ALERTAS } = require('./feeds.config');
+  const nuevas = (data || []).filter(n => !vistas.has(n.id) && !SOLO_ALERTAS.includes(n.fuente_id));
   nuevas.forEach(n => vistas.add(n.id));
 
   // Primer ciclo tras arrancar: solo memoriza lo existente (evita inundar los canales)

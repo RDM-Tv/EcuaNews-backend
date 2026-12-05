@@ -11,6 +11,8 @@ const { registrarRutas: registrarShare } = require('./share');
 const { reclasificarTodo } = require('./reclasificar');
 const { registrarRutas: registrarServicios } = require('./servicios');
 const { registrarRutas: registrarEmergencias } = require('./emergencias');
+const { registrarRutas: registrarSismos } = require('./sismos');
+const { SOLO_ALERTAS } = require('./feeds.config');
 const { registrarRutas: registrarSeo } = require('./seo');
 const { registrarRutas: registrarAdminPlus } = require('./adminplus');
 const { limitador, tokenAdminValido, CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
@@ -36,6 +38,7 @@ const baseNoticias = (categoria, f = {}) => {
   let q = supabase.from('noticias').select('*', { count: 'exact' }).not('url', 'ilike', '%news.google.com%');
   if (categoria) q = q.eq('categoria', categoria);
   if (f.fuente) q = q.eq('fuente_id', f.fuente);
+  else if (SOLO_ALERTAS.length) q = q.not('fuente_id', 'in', `(${SOLO_ALERTAS.join(',')})`);   // avisos de emergencia: solo van a la pestaña Emergencias
   if (f.desde) q = q.gte('publicado_en', f.desde);
   return q;
 };
@@ -193,6 +196,7 @@ app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req,
 });
 
 registrarServicios(app);   // /api/deportes y /api/indicadores
+registrarSismos(app);      // /api/sismos (USGS + EMSC + GEOFON)
 registrarEmergencias(app); // /api/emergencias (avisos de IG-EPN, INAMHI, SGR e INOCAR)
 registrarSeo(app);
 registrarAdminPlus(app);   // panel: noticias, reportes, duplicados, indicadores, avisos, sistema, seguridad         // robots.txt, sitemaps y páginas por ciudad/categoría

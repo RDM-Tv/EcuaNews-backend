@@ -8,7 +8,7 @@ const { enviarAlertasUrgentes } = require('./push');
 
 const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
 const { registrarCiclo, limpiarAntiguos } = require('./stats');
-const { traerPorHtml } = require('./html');
+const { traerPorHtml, traerTabla } = require('./html');
 const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
@@ -127,7 +127,7 @@ async function processFeed(feed) {
     for (const t of intentos) {
       try {
         if (t.via === 'html') {
-          const h = await traerPorHtml(feed, supabase, makeId);
+          const h = feed.html.tabla ? await traerTabla(feed, supabase, makeId) : await traerPorHtml(feed, supabase, makeId);
           if (h.items.length > 0 || h.existentes > 0) { parsed = { items: h.items }; via = 'html'; infoHtml = `lectura de portada: ${h.total} titulares · ${h.items.length} nuevos · ${h.existentes} ya guardados` + (h.items[0] ? ` · fecha de la 1ª nota nueva: ${String(h.items[0].pubDate || 'sin fecha').slice(0, 25)}` : ''); break; }
           intentosFallidos.push('html: sin noticias');
           continue;
@@ -150,9 +150,10 @@ async function processFeed(feed) {
 
     // ¿Esta URL realmente pertenece a la fuente que dice ser? (feeds de Facebook)
     let destino = feed, advertencia = null;
-    if (feed.fb) {
+    if (feed.verifica) {
       const v = verificarFacebook(feed, parsed, FEEDS);
       if (v.duenio && v.duenio.id !== feed.id) { destino = v.duenio; advertencia = `⚠️ ${v.motivo}: se guardó con el nombre correcto. Corrige la URL en feeds.config.js`; console.warn(`  ⚠️ ${feed.name}: ${v.motivo}`); }
+      else if (v.ok === null && feed.estricto) throw new Error(`${v.motivo}; no se publicó para evitar mezclar medios`);
       else if (v.ok === null) { advertencia = `⚠️ ${v.motivo}`; console.warn(`  ⚠️ ${feed.name}: ${v.motivo}`); }
     }
 
@@ -170,6 +171,7 @@ async function processFeed(feed) {
       if (!rutaOk(feed, link)) continue;                         // sección del sitio que no corresponde a esta fuente
       if (hostDesalineado(feed, link, DUENOS)) { desalineadas++; continue; }   // la nota es del sitio de OTRO medio: no se publica con este nombre
       const resumen = limpiarTexto(stripHtml(item.contentSnippet || item.summary || item.content || '')).slice(0, 400);
+      if (feed.filtro && !feed.filtro.test(`${titulo} ${resumen}`)) continue;   // p. ej. avisos del Pacífico que no mencionan Ecuador
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
