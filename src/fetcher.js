@@ -11,6 +11,7 @@ const { registrarCiclo, limpiarAntiguos } = require('./stats');
 const { traerPorHtml, traerTabla } = require('./html');
 const { primeraImagenHtml, separarPorImagen } = require('./imgutil');
 const { enlaceDeItem } = require('./enlaces');
+const { edadUltimoContenidoHoras, esGenerado, generadorVivo } = require('./frescura');
 const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
@@ -145,6 +146,7 @@ async function processFeed(feed) {
     // Feeds adicionales de un medio que ya existe (comparte:'ecuavisa'): las notas se guardan con el nombre del medio original
     if (destino.comparte) destino = FEEDS.find(f => f.id === destino.comparte) || destino;
 
+    const edadFeedH = edadUltimoContenidoHoras(parsed.items), generado = esGenerado(feed), vivo = generadorVivo(parsed);   // ¿el generador externo sigue refrescando este feed?
     const items = (parsed.items || []).slice(0, 20);
     const noticias = [];
     let antiguas = 0, desalineadas = 0, duplicadas = 0, invalidas = 0, filtradas = 0, muestra = '';
@@ -203,7 +205,7 @@ async function processFeed(feed) {
     result.ok = true;
     result.count = noticias.length;
     result.via = via;
-    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, duplicadas, filtradas, desalineadas, invalidas, soloAlertas: !!feed.soloAlertas, info: [advertencia, infoHtml, invalidas ? `${invalidas} sin título o enlace válido (${muestra})` : null, filtradas ? `${filtradas} omitidas por no corresponder (filtro del feed)` : null, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
+    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, duplicadas, filtradas, desalineadas, invalidas, soloAlertas: !!feed.soloAlertas, generado, generadorVivo: vivo, edadFeedH: edadFeedH == null ? null : Math.round(edadFeedH * 10) / 10, info: [advertencia, generado && edadFeedH != null && edadFeedH >= 6 ? (vivo ? `⏱ la página no ha publicado en ${Math.round(edadFeedH)} h (el generador del feed sí está al día)` : `⏱ lo más reciente del feed tiene ${Math.round(edadFeedH)} h (si la página publicó algo después, el generador del feed no lo ha refrescado)`) : null, infoHtml, invalidas ? `${invalidas} sin título o enlace válido (${muestra})` : null, filtradas ? `${filtradas} omitidas por no corresponder (filtro del feed)` : null, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
     console.log(`  ✅ ${feed.name}: ${noticias.length} noticias${via !== 'directo' ? ` (vía ${via})` : ''}`);
   } catch (err) {
     result.error = err.message;
