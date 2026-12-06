@@ -47,6 +47,13 @@ const FEEDS = [
 { id:'ant', name:'Agencia Nacional de Tránsito (ANT)', url:'https://politepaul.com/fd/0CF39k8nDJmh.xml', alt:[], verifica:/(^|[^a-z])ant([^a-z]|$)|agencia nacional de tr[aá]nsito/i, ciudad_base:null, tipo:'rss', activo:true },
 // Presidencia: solo se tiene el perfil de X (no es un feed RSS). Queda como portal de consulta directa hasta tener un feed.
 { id:'presidencia', name:'Presidencia del Ecuador (X)', url:'https://x.com/Presidencia_Ec', alt:[], ciudad_base:null, tipo:'rss', activo:true, referencia:true },
+// ── Más cuentas de X vía politepaul (se limpian en tuits.js). Riesgos Ec es la cuenta de la SNGR: se guarda como Gestión de Riesgos ──
+{ id:'emergencias_ec', name:'Emergencias Ec', url:'https://politepaul.com/fd/9b19tI6YYR3H.xml', alt:[], verifica:/emergencias[\s_-]*ec/i, excluir:/potencia tu marca|anunciamos tu negocio|publicidad efectiva/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'ecuadoraldia365', name:'Ecuador Al Día 365', url:'https://politepaul.com/fd/4trctBhBNaUw.xml', alt:[], verifica:/ecuador[\s_-]*al[\s_-]*d[ií]a/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'riesgos_ec', name:'Riesgos Ec (feed adicional)', comparte:'gestion_riesgos', url:'https://politepaul.com/fd/4hBIutQr9vh8.xml', alt:[], verifica:/riesgos[\s_-]*ec/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'notivirales', name:'NotiVirales', url:'https://politepaul.com/fd/ETjfs0soR1Fq.xml', alt:[], verifica:/noti[\s_-]*virales/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'ecuadorinformado', name:'Ecuador Informado', url:'https://politepaul.com/fd/KP3aGgeXZCBh.xml', alt:[], verifica:/ecuador[\s_-]*informado|ecuainformado/i, ciudad_base:null, tipo:'rss', activo:true },
+{ id:'marcadorec', name:'Marcador EC', url:'https://politepaul.com/fd/NIzGyyijrtXo.xml', alt:[], verifica:/marcador[\s_-]*ec/i, ciudad_base:null, tipo:'rss', activo:true },
 // ── NACIONALES ──────────────────────────────────────────────────────────────
 { id:'eluniverso',   name:'El Universo',    url:'https://www.eluniverso.com/arc/outboundfeeds/rss/?outputType=xml', alt:[], bing:'eluniverso.com',   ciudad_base:null,        tipo:'rss', activo:true },
 { id:'elcomercio',   name:'El Comercio',    url:'https://www.elcomercio.com/feed/',      alt:[], bing:'elcomercio.com',   ciudad_base:'quito',     tipo:'rss', activo:true },

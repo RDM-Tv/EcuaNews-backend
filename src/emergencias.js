@@ -6,17 +6,19 @@
 // Fuentes (ids de feeds.config.js) cuyas publicaciones se evalúan como posibles emergencias
 const OFICIALES = ['igepn', 'igepn_sismos', 'igepn_mapa_sismos', 'igepn_ultimos', 'igepn_x', 'gestion_riesgos', 'alertas_ecuador', 'alertas_sgr',
   'inamhi', 'inamhi_alertas', 'inocar', 'inocar_tsunamis', 'inocar_eventos', 'tsunami_ptwc', 'ecu911', 'defensa', 'salud_msp'];
+// Cuentas de alertas que NO son un organismo oficial: se evalúan igual, pero en pantalla se rotulan como "cuenta no oficial"
+const CUENTAS_ALERTA = ['emergencias_ec'];
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ.,%\s]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // Publicaciones que mencionan el tema pero NO son una emergencia
-const NEGATIVOS = /\b(proyecto|proyectos|estudio|estudios|carta|cartas de inundacion|capacitacion|capacitaciones|taller|talleres|convenio|simulacro|simulacros|curso|charla|seminario|webinar|licitacion|rendicion de cuentas|aniversario|inauguracion|concurso|manual|guia|plan de contingencia|plan de trabajo|convocatoria|boletin anual|informe anual)\b|\b(?:no tsunami threat|no hay amenaza|sin amenaza|no representa amenaza|no constituye amenaza|no destructive|no se espera)\b/;
+const NEGATIVOS = /\b(proyecto|proyectos|estudio|estudios|carta|cartas de inundacion|capacitacion|capacitaciones|taller|talleres|convenio|simulacro|simulacros|curso|charla|seminario|webinar|licitacion|rendicion de cuentas|aniversario|inauguracion|concurso|manual|guia|plan de contingencia|plan de trabajo|convocatoria|boletin anual|informe anual|capacit\w*|socializ\w*)\b|\b(?:no tsunami threat|no hay amenaza|sin amenaza|no representa amenaza|no constituye amenaza|no destructive|no se espera)\b/;
 
 // "Sin amenaza" también se busca en el cuerpo del aviso (el PTWC publica boletines que dicen que NO hay amenaza)
 const SIN_AMENAZA = /\b(no tsunami threat|no hay amenaza de tsunami|sin amenaza de tsunami|no representa amenaza|no constituye amenaza|no destructive tsunami|no se espera tsunami)\b/;
-const ROJO = /\b(alerta roja|alerta de tsunami|amenaza de tsunami|tsunami (?:en camino|confirmado)|erupcion (?:en curso|explosiva)|erupciona|evacuacion (?:inmediata|masiva|obligatoria)|terremoto|colapso|tsunami warning|tsunami advisory|tsunami threat)\b/;
-const NARANJA = /\b(alerta naranja|cambio de (?:nivel|alerta)|nivel de alerta (?:naranja|roja)|explosion(?:es)?|caida de ceniza|ceniza|lahar(?:es)?|enjambre sismico|incremento (?:de la |en la )?actividad|aumento (?:de la |en la )?actividad|flujo piroclastico|deslave|deslizamiento|inundacion|desbordamiento|lluvias? (?:intensas?|torrenciales?|fuertes?)|alerta hidrometeorologica|evacuacion|estado de excepcion|tsunami watch|alerta epidemiologica|emergencia sanitaria|alerta sanitaria)\b/;
-const AMARILLO = /\b(alerta amarilla|sismo|sismos|temblor|temblores|lluvias?|tormenta|granizo|oleaje|aguaje|informe especial|estado de alerta|emergencia|alerta|tsunami|tsunamis|brote|epidemia)\b/;
+const ROJO = /\b(alerta roja|alerta de tsunami|amenaza de tsunami|tsunami (?:en camino|confirmado)|erupcion (?:en curso|explosiva)|erupciona|evacuacion (?:inmediata|masiva|obligatoria)|terremoto|colapso|tsunami warning|tsunami advisory|tsunami threat|estado de calamidad|declaratoria de emergencia|desastre sin precedentes)\b/;
+const NARANJA = /\b(alerta naranja|cambio de (?:nivel|alerta)|nivel de alerta (?:naranja|roja)|explosion(?:es)?|caida de ceniza|ceniza|lahar(?:es)?|enjambre sismico|incremento (?:de la |en la )?actividad|aumento (?:de la |en la )?actividad|flujo piroclastico|deslave|deslizamiento|inundacion|desbordamiento|lluvias? (?:intensas?|torrenciales?|fuertes?)|alerta hidrometeorologica|evacuacion|estado de excepcion|tsunami watch|alerta epidemiologica|emergencia sanitaria|alerta sanitaria|desastre|damnificad\w*|desaparecid\w*|socavon|incendio (?:forestal|estructural)|calamidad)\b/;
+const AMARILLO = /\b(alerta amarilla|sismo|sismos|temblor|temblores|lluvias?|tormenta|granizo|oleaje|aguaje|informe especial|estado de alerta|emergencia|alerta|tsunami|tsunamis|brote|epidemia|incendio|incendiado|incendiada)\b/;
 
 function magnitud(t) {
   const m = /\bmag(?:nitud)?\.?\s*[:=]?\s*(?:de\s*)?(\d(?:[.,]\d)?)/.exec(t) || /\b(?:m|mw|ml|mb)\s?(\d(?:[.,]\d)?)\b/.exec(t);
@@ -48,9 +50,9 @@ async function avisosOficiales(horas = 72) {
   const desde = new Date(Date.now() - horas * 3600000).toISOString();
   const { data, error } = await supabase.from('noticias')
     .select('id,titulo,resumen,url,fuente_id,fuente_nombre,publicado_en,ciudad_label')
-    .in('fuente_id', OFICIALES).gte('publicado_en', desde).order('publicado_en', { ascending: false }).limit(150);
+    .in('fuente_id', [...OFICIALES, ...CUENTAS_ALERTA]).gte('publicado_en', desde).order('publicado_en', { ascending: false }).limit(150);
   if (error) throw new Error(error.message);
-  const items = (data || []).map(n => ({ ...n, ...evaluar(n.titulo, n.resumen), oficial: true })).filter(n => n.nivel > 0);
+  const items = (data || []).map(n => ({ ...n, ...evaluar(n.titulo, n.resumen), oficial: OFICIALES.includes(n.fuente_id) })).filter(n => n.nivel > 0);
   const analizadas = (data || []).length;
   cache = { t: Date.now(), d: { items, analizadas, horas } };
   return cache.d;
@@ -63,4 +65,4 @@ function registrarRutas(app) {
   });
 }
 
-module.exports = { evaluar, avisosOficiales, registrarRutas, OFICIALES, NEGATIVOS };
+module.exports = { evaluar, avisosOficiales, registrarRutas, OFICIALES, CUENTAS_ALERTA, NEGATIVOS };

@@ -27,8 +27,9 @@ const entreMedios = () => String(process.env.DEDUP_ENTRE_MEDIOS || '1') !== '0';
 const TITULO_MIN = 25;   // titulares muy cortos ("Última hora") no se comparan
 
 // Puntaje: la copia con imagen y más texto es la que se conserva
+const esSocial = u => /^https?:\/\/(?:www\.|m\.)?(?:x|twitter|facebook|instagram)\.com\//i.test(String(u || ''));
 function puntaje(n) {
-  return (n.img_url ? 1000 : 0) + Math.min(String(n.resumen || '').length, 400) + (n.oficial ? 50 : 0);
+  return (esSocial(n.url) ? -2000 : 0) + (n.img_url ? 1000 : 0) + Math.min(String(n.resumen || '').length, 400) + (n.oficial ? 50 : 0);
 }
 function mejor(a, b) {
   const d = puntaje(a) - puntaje(b);
@@ -59,9 +60,9 @@ function idsDuplicados(filas) {
 
 // Índice en memoria de lo ya guardado: evita insertar copias nuevas de algo que ya existe
 class Indice {
-  constructor() { this.urls = new Map(); this.titulos = new Map(); }
+  constructor() { this.urls = new Map(); this.titulos = new Map(); this.socialT = new Set(); }
   async cargar(supabase, dias = 7) {
-    this.urls.clear(); this.titulos.clear();
+    this.urls.clear(); this.titulos.clear(); this.socialT.clear();
     const desde = new Date(Date.now() - dias * 864e5).toISOString();
     for (let off = 0; off < 20000; off += 1000) {
       const { data, error } = await supabase.from('noticias').select('id,titulo,url,fuente_id')
@@ -74,7 +75,7 @@ class Indice {
   agregar(n) {
     const u = urlCanonica(n.url), t = tituloClave(n.titulo);
     if (u && !this.urls.has(u)) this.urls.set(u, n.id);
-    if (t.length >= TITULO_MIN) { const k = entreMedios() ? t : `${n.fuente_id}|${t}`; if (!this.titulos.has(k)) this.titulos.set(k, n.id); }
+    if (t.length >= TITULO_MIN) { const k = entreMedios() ? t : `${n.fuente_id}|${t}`; if (!this.titulos.has(k)) { this.titulos.set(k, n.id); if (esSocial(n.url)) this.socialT.add(k); } }
   }
   // ¿ya existe esta noticia bajo OTRO id?  (con el mismo id es una actualización normal)
   esDuplicada(n) {
@@ -82,7 +83,8 @@ class Indice {
     if (u && u !== n.id) return true;
     const t = tituloClave(n.titulo);
     if (t.length < TITULO_MIN) return false;
-    const x = this.titulos.get(entreMedios() ? t : `${n.fuente_id}|${t}`);
+    const k = entreMedios() ? t : `${n.fuente_id}|${t}`, x = this.titulos.get(k);
+    if (x && x !== n.id && this.socialT.has(k) && !esSocial(n.url)) return false;   // ya hay un tuit con ese titular: la nota original del medio SÍ se guarda (el tuit se borra después)
     return !!x && x !== n.id;
   }
 }
@@ -106,4 +108,4 @@ async function eliminarDuplicados(supabase) {
   return { revisadas: filas.length, eliminadas: ids.length };
 }
 
-module.exports = { urlCanonica, tituloClave, idsDuplicados, Indice, eliminarDuplicados };
+module.exports = { urlCanonica, tituloClave, idsDuplicados, Indice, eliminarDuplicados, esSocial };

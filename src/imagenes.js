@@ -15,6 +15,7 @@ function hostPermitido(u) {
   try {
     const p = new URL(u);
     if (!/^https?:$/.test(p.protocol)) return false;
+    if (/(^|\.)(x|twitter|facebook|instagram|tiktok)\.com$|^t\.co$/i.test(p.hostname)) return false;   // las redes bloquean a los bots: no se pierde tiempo
     return !/^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[)/i.test(p.hostname);   // nunca direcciones internas
   } catch (e) { return false; }
 }

@@ -12,6 +12,7 @@ const { traerPorHtml, traerTabla } = require('./html');
 const { primeraImagenHtml, separarPorImagen } = require('./imgutil');
 const { enlaceDeItem } = require('./enlaces');
 const { edadUltimoContenidoHoras, esGenerado, generadorVivo } = require('./frescura');
+const { esPolitePaul, adaptarPolitePaul, esAvatar } = require('./tuits');
 const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
@@ -20,12 +21,12 @@ const { supabase } = require('./db');
 function extractImage(item) {
   if (item.htmlImage) return item.htmlImage;
   if (item.bingImage) { const v = typeof item.bingImage === 'string' ? item.bingImage : item.bingImage._; if (v) return bingImg(String(v).trim()); }
-  if (item.mediaContent?.$.url) return item.mediaContent.$.url;
+  if (item.mediaContent?.$.url && !esAvatar(item.mediaContent.$.url)) return item.mediaContent.$.url;
   if (item.mediaThumbnail?.$.url) return item.mediaThumbnail.$.url;
   const g = item.mediaGroup && item.mediaGroup['media:content'];
   const gu = Array.isArray(g) ? g[0]?.$?.url : g?.$?.url;
   if (gu) return gu;
-  if (item.enclosure?.url && (!item.enclosure.type || item.enclosure.type.startsWith('image'))) return item.enclosure.url;
+  if (item.enclosure?.url && !esAvatar(item.enclosure.url) && (!item.enclosure.type || item.enclosure.type.startsWith('image'))) return item.enclosure.url;
   return primeraImagenHtml(item['content:encoded'] || item.content || item.summary || '');
 }
 
@@ -147,6 +148,7 @@ async function processFeed(feed) {
     if (destino.comparte) destino = FEEDS.find(f => f.id === destino.comparte) || destino;
 
     const edadFeedH = edadUltimoContenidoHoras(parsed.items), generado = esGenerado(feed), vivo = generadorVivo(parsed);   // ¿el generador externo sigue refrescando este feed?
+    if (esPolitePaul(parsed)) parsed = { ...parsed, items: adaptarPolitePaul(parsed) };   // cuentas de X: título, enlace e imagen propios de cada tuit
     const items = (parsed.items || []).slice(0, 20);
     const noticias = [];
     let antiguas = 0, desalineadas = 0, duplicadas = 0, invalidas = 0, filtradas = 0, muestra = '';
@@ -164,7 +166,8 @@ async function processFeed(feed) {
       if (!rutaOk(feed, link)) { filtradas++; continue; }        // sección del sitio que no corresponde a esta fuente
       if (hostDesalineado(destino, link, DUENOS)) { desalineadas++; continue; }   // la nota es del sitio de OTRO medio: no se publica con este nombre
       const resumen = limpiarTexto(stripHtml(item.contentSnippet || item.summary || item.content || '')).slice(0, 400);
-      if (feed.filtro && !feed.filtro.test(`${titulo} ${resumen}`)) { filtradas++; continue; }   // p. ej. avisos del Pacífico que no mencionan Ecuador
+      if (feed.filtro && !feed.filtro.test(`${titulo} ${resumen}`)) { filtradas++; continue; }
+      if (feed.excluir && feed.excluir.test(`${titulo} ${resumen}`)) { filtradas++; continue; }   // publicidad y similares   // p. ej. avisos del Pacífico que no mencionan Ecuador
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
