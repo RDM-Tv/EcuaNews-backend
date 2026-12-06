@@ -52,8 +52,6 @@ test('imágenes: toma data-src y URLs sin extensión; ignora logos y píxeles', 
   const html = '<img src="/logo.png" width="40"><img width="1" height="1" src="https://t.com/p.gif"><img data-src="https://cdn.sitio.com/foto?id=77&w=800" src="data:image/gif;base64,xx">';
   assert.equal(primeraImagenHtml(html), 'https://cdn.sitio.com/foto?id=77&w=800');
 });
-<<<<<<< HEAD
-=======
 
 test('la limpieza de duplicados de producción no borra noticias automáticamente', async () => {
   const { eliminarDuplicados } = require('../src/dedup');
@@ -64,4 +62,3 @@ test('la limpieza de duplicados de producción no borra noticias automáticament
   const r=await eliminarDuplicados(db);
   assert.equal(r.eliminadas,0);assert.equal(r.modo,'revision_no_destructiva');assert.equal(eliminaciones,0);
 });
->>>>>>> d9aa375 (actualizacion EcuaNews)

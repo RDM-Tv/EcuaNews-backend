@@ -38,3 +38,8 @@ test('FRED: devuelve null si no hay cotización numérica', () => {
 test('FRED: rechaza valores CSV malformados en lugar de interpretarlos como precios', () => {
   assert.equal(extraerWti('observation_date,DCOILWTICO\n2026-12-03,12x3'), null);
 });
+
+test('BCE: riesgo país con coma decimal y fecha', () => {
+  const { extraerRiesgo } = sandbox.module.exports;
+  assert.equal(extraerRiesgo('Riesgo País 575,43 puntos Fecha 04 Diciembre 2026').valor, '575.43');
+});

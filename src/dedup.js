@@ -89,11 +89,8 @@ class Indice {
   }
 }
 
-<<<<<<< HEAD
-=======
 // Desde la tercera entrega la limpieza automática es deliberadamente no destructiva.
 // Los candidatos se informan para revisión; ninguna noticia se borra ni se oculta.
->>>>>>> d9aa375 (actualizacion EcuaNews)
 async function eliminarDuplicados(supabase) {
   const desde = new Date(Date.now() - 7 * 864e5).toISOString();
   const filas = [];
@@ -104,19 +101,9 @@ async function eliminarDuplicados(supabase) {
     filas.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
-<<<<<<< HEAD
-  const ids = idsDuplicados(filas);
-  for (let i = 0; i < ids.length; i += 100) {
-    const { error } = await supabase.from('noticias').delete().in('id', ids.slice(i, i + 100));
-    if (error) throw new Error(error.message);
-  }
-  if (ids.length) console.log(`🧹 Duplicados eliminados: ${ids.length} de ${filas.length} noticias revisadas`);
-  return { revisadas: filas.length, eliminadas: ids.length };
-=======
   const candidatos = idsDuplicados(filas);
   if (candidatos.length) console.log(`🔎 Posibles duplicados para revisión: ${candidatos.length} de ${filas.length}; no se eliminó ninguna noticia`);
   return { revisadas: filas.length, candidatos: candidatos.length, ids_candidatos: candidatos, eliminadas: 0, modo: 'revision_no_destructiva' };
->>>>>>> d9aa375 (actualizacion EcuaNews)
 }
 
 module.exports = { urlCanonica, tituloClave, idsDuplicados, Indice, eliminarDuplicados, esSocial };

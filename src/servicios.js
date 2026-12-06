@@ -6,6 +6,7 @@ const axios = require('axios');
 const { supabase } = require('./db');
 const { has } = require('./classifier');
 const { enriquecerFrescura } = require('./frescura_indicadores');
+const { PERMITIDAS, seriePublicaWti, construirSerie } = require('./historial');
 
 // Ligas principales (se consultan una por una) · [slug de ESPN, nombre]
 const LIGAS = [
@@ -110,18 +111,27 @@ function registrarRutas(app) {
     catch (e) { res.status(500).json({ ok: false, error: 'No se pudo contar' }); }
   });
 
-  app.get('/api/indicadores/historial', async (req,res) => {
+  app.get('/api/indicadores/historial', async (req, res) => {
     try {
-      const clave=String(req.query.clave||'');
-      const permitidas=new Set(['riesgo_pais','gasolina_extra','gasolina_ecopais','gasolina_super','diesel','sbu','canasta_basica','petroleo_wti','inflacion']);
-      if(!permitidas.has(clave))return res.status(400).json({ok:false,error:'Indicador inválido'});
-      const dias=Math.max(7,Math.min(730,Number.parseInt(req.query.dias||'180',10)||180));
-      const desde=new Date(Date.now()-dias*86400000).toISOString();
-      const {data,error}=await supabase.from('indicadores_historial').select('clave,valor,unidad,fuente,registrado_en').eq('clave',clave).gte('registrado_en',desde).order('registrado_en',{ascending:true}).limit(1000);
-      if(error){if(/does not exist|schema cache/i.test(error.message||''))return res.status(503).json({ok:false,error:'Ejecuta la migración supabase_tercera_entrega.sql para activar el histórico.'});throw error;}
-      res.set('Cache-Control','public, max-age=120, stale-while-revalidate=300');
-      res.json({ok:true,clave,dias,puntos:data||[]});
-    }catch(e){res.status(500).json({ok:false,error:'No se pudo consultar el histórico'});}
+      const clave = String(req.query.clave || '');
+      if (!PERMITIDAS.has(clave)) return res.status(400).json({ ok: false, error: 'Indicador inválido' });
+      const dias = Math.max(7, Math.min(1825, Number.parseInt(req.query.dias || '365', 10) || 365));
+      const desde = new Date(Date.now() - dias * 864e5).toISOString();
+      const [hist, act] = await Promise.all([
+        supabase.from('indicadores_historial').select('valor,unidad,fuente,registrado_en').eq('clave', clave).gte('registrado_en', desde).order('registrado_en', { ascending: true }).limit(2000),
+        supabase.from('indicadores').select('clave,etiqueta,valor,unidad,actualizado_en').eq('clave', clave).maybeSingle(),
+      ]);
+      let aviso = null;
+      if (hist.error) {
+        if (/does not exist|schema cache/i.test(hist.error.message || '')) aviso = 'Falta ejecutar supabase_tercera_entrega.sql para guardar el histórico propio.';
+        else throw hist.error;
+      }
+      const externos = clave === 'petroleo_wti' ? await seriePublicaWti(dias) : [];
+      const puntos = construirSerie({ filas: hist.data || [], externos, actual: act.data || null });
+      res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
+      res.json({ ok: true, clave, dias, etiqueta: act.data?.etiqueta || clave, unidad: act.data?.unidad || puntos.at(-1)?.unidad || '', puntos, aviso,
+        nota: clave === 'petroleo_wti' ? 'Serie diaria pública de FRED (Federal Reserve Bank of St. Louis) más los registros de EcuaNews.' : 'Registros guardados por EcuaNews en cada verificación; el histórico se acumula desde que se activó la migración.' });
+    } catch (e) { console.error('Historial indicador:', e.message || e); res.status(500).json({ ok: false, error: 'No se pudo consultar el histórico' }); }
   });
   app.get('/api/indicadores', async (req, res) => {
     const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,actualizado_en').order('orden', { ascending: true });

@@ -222,7 +222,7 @@ app.get('/api/config', (req, res) => {
 
 // GET /api/health
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: '3.3.0', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
+  res.json({ ok: true, version: '3.3.1', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
 });
 
 // POST /api/fetch — actualizar ahora.
@@ -263,6 +263,9 @@ app.post('/api/admin/reclasificar', async (req, res) => {
   if (!tokenAdminValido(req)) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
   res.json(await reclasificarTodo({ duplicados: req.body?.duplicados === true }));
 });
+
+// Cualquier /api desconocida responde JSON (nunca la página HTML por defecto de Express).
+app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ruta no encontrada' }));
 
 // Indicadores económicos: revisión automática diaria a las 06:15 (hora de Ecuador).
 cron.schedule('15 6 * * *', () => {

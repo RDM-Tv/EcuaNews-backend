@@ -129,7 +129,7 @@ function registrarRutas(app) {
     const hace24 = new Date(Date.now() - 864e5).toISOString();
     const [total, ult24, rep, subs] = await Promise.all([cuenta('noticias'), cuenta('noticias', q => q.gte('publicado_en', hace24)), cuenta('reportes', q => q.eq('estado', 'pendiente')), cuenta('push_subs')]);
     const fuentes = (getEstado() || []);
-    res.json({ ok: true, version: '3.3.0', uptime_s: Math.floor(process.uptime()), escritura: diagnostico, noticias_total: total, noticias_24h: ult24, reportes_pendientes: rep, suscriptores_push: subs,
+    res.json({ ok: true, version: '3.3.1', uptime_s: Math.floor(process.uptime()), escritura: diagnostico, noticias_total: total, noticias_24h: ult24, reportes_pendientes: rep, suscriptores_push: subs,
       fuentes_total: fuentes.length, fuentes_con_falla: fuentes.filter(f => f.ok === false || f.fails > 0).length, node: process.version });
   });
 
