@@ -24,6 +24,7 @@ const INTERVAL = 15; // cada 15 minutos, fijo
 const { supabase } = require('./db');
 const { actualizarIndicadores } = require('./indicadores');
 const { agruparCoberturas } = require('./coberturas');
+const { verificarGrupo } = require('./verificacion');
 
 app.set('trust proxy', 1);                       // Render pone UN proxy delante: así req.ip no se puede falsificar
 app.disable('x-powered-by');
@@ -135,7 +136,7 @@ app.get('/api/coberturas', async (req, res) => {
     }
     const {data,error}=await q;
     if(error)return res.status(500).json({ok:false,error:'No se pudieron consultar coberturas'});
-    const grupos=agruparCoberturas(data||[]);
+    const grupos=agruparCoberturas(data||[]).map(g=>({...g,verificacion:verificarGrupo(g)}));
     res.set('Cache-Control','public, max-age=60, stale-while-revalidate=120');
     res.json({ok:true,coberturas:grupos,noticias_analizadas:(data||[]).length,actualizado:new Date().toISOString(),metodo:'similitud_textual_no_confirmatoria'});
   } catch(e){res.status(500).json({ok:false,error:'Error interno'});}
