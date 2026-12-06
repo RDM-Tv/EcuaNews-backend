@@ -48,11 +48,11 @@ test('fuentes nuevas: configuradas, sin ids repetidos y las de alerta se evalúa
   assert.deepEqual([...SOLO_ALERTAS].sort(), ['igepn_ultimos', 'igepn_x', 'inocar_eventos', 'tsunami_ptwc']);
   for (const id of SOLO_ALERTAS) assert.ok(OFICIALES.includes(id));
   assert.ok(!OFICIALES.includes('iess'));              // el IESS es solo noticias
-  assert.equal(FEEDS.find(f => f.id === 'olamanta_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZZ9F5H414M.rss');
-  assert.equal(FEEDS.find(f => f.id === 'informatemanabi_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZZH52NtGiB.rss');
-  assert.equal(FEEDS.find(f => f.id === 'poderinformativo_fb').url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZda5COzBxy.rss');
+  assert.equal(FEEDS.find(f => f.id === 'olamanta_fb').url, 'https://rss.app/feeds/J94cASkIt8B6u8Hv.xml');
+  assert.equal(FEEDS.find(f => f.id === 'informatemanabi_fb').url, 'https://rss.app/feeds/lXd0FHlZZWDQuCqB.xml');
+  assert.equal(FEEDS.find(f => f.id === 'poderinformativo_fb').url, 'https://rss.app/feeds/VoPa3ratOfUj9d0Y.xml');
   const inf = FEEDS.find(f => f.id === 'informanta');
-  assert.equal(inf.url, 'https://fetchrss.com/feed/1xZZ9vFSPCw61xZdb89cm1DO.rss');
+  assert.equal(inf.url, 'https://rss.app/feeds/Sv2kzLivq8Y271Q7.xml');
   assert.equal(inf.fb, true);
   assert.ok(inf.verifica.test('InforManta on Facebook'));
   assert.ok(!FEEDS.some(f => f.id === 'sondemanta'));
@@ -139,4 +139,50 @@ test('verificación de los feeds de organismos', () => {
   assert.ok(ant.verifica.test('https://x.com/ant_ecuador/status/1'));
   const v = verificarFacebook(FEEDS.find(f => f.id === 'biess'), { title: 'BIESS', items: [] }, FEEDS);
   assert.equal(v.ok, true);
+});
+
+test('frescura: mide la antigüedad de lo más reciente y reconoce los feeds generados', () => {
+  const { edadUltimoContenidoHoras, esGenerado } = require('../src/frescura');
+  const ahora = Date.parse('2026-12-05T18:30:00Z');
+  const h = edadUltimoContenidoHoras([{ pubDate: 'Fri, 04 Dec 2026 22:48:21 +0000' }, { isoDate: '2026-12-05T00:00:31.000Z' }], ahora);
+  assert.ok(h > 18 && h < 18.6, String(h));               // el caso real de Poder Informativo
+  assert.equal(edadUltimoContenidoHoras([], ahora), null);
+  assert.equal(edadUltimoContenidoHoras([{ title: 'sin fecha' }], ahora), null);
+  assert.equal(esGenerado(FEEDS.find(f => f.id === 'poderinformativo_fb')), true);
+  assert.equal(esGenerado(FEEDS.find(f => f.id === 'laposta')), true);
+  assert.equal(esGenerado(FEEDS.find(f => f.id === 'elcomercio')), false);
+});
+
+test('Facebook vía rss.app: cinco páginas, sin FetchRSS, y cada título real solo coincide con su propia fuente', () => {
+  const real = { olamanta_fb: 'OlaManta Page', informatemanabi_fb: 'Infórmate Manabí Page', informanta: 'InforManta Page', poderinformativo_fb: 'Poder Informativo Page', noticiasmanta_fb: 'Noticias Manta  Page' };
+  const urls = { olamanta_fb: 'J94cASkIt8B6u8Hv', informatemanabi_fb: 'lXd0FHlZZWDQuCqB', informanta: 'Sv2kzLivq8Y271Q7', poderinformativo_fb: 'VoPa3ratOfUj9d0Y', noticiasmanta_fb: 'Qimtkn3KgNuMEEgb' };
+  for (const [id, titulo] of Object.entries(real)) {
+    const f = FEEDS.find(x => x.id === id);
+    assert.equal(f.url, `https://rss.app/feeds/${urls[id]}.xml`, id);
+    assert.equal(f.fb, true);
+    for (const otro of Object.keys(real)) assert.equal(FEEDS.find(x => x.id === otro).verifica.test(titulo), otro === id, `título de ${id} contra la regla de ${otro}`);
+  }
+  assert.ok(!FEEDS.some(f => /fetchrss\.com/.test(f.url)));
+});
+test('Facebook vía rss.app: un feed cruzado (contenido de Noticias Manta en la URL de InforManta) se guarda con su medio', () => {
+  const cruzado = { title: 'Noticias Manta  Page', items: [{ link: 'https://m.facebook.com/permalink.php?id=61571624485499&story_fbid=pfbid0zP', creator: 'Noticias Manta ' }] };
+  const v = verificarFacebook(FEEDS.find(f => f.id === 'informanta'), cruzado, FEEDS);
+  assert.equal(v.ok, false); assert.equal(v.duenio.id, 'noticiasmanta_fb');
+  assert.equal(verificarFacebook(FEEDS.find(f => f.id === 'noticiasmanta_fb'), cruzado, FEEDS).ok, true);
+});
+test('publicaciones de Facebook: dos permalinks distintos no se funden en uno solo', () => {
+  const { urlCanonica } = require('../src/dedup');
+  const a = urlCanonica('https://m.facebook.com/permalink.php?id=100064763736343&story_fbid=pfbid031QpDN');
+  const b = urlCanonica('https://m.facebook.com/permalink.php?id=100064763736343&story_fbid=pfbid02rJ27G');
+  assert.notEqual(a, b);
+  assert.equal(urlCanonica('https://www.facebook.com/reel/2250193115564356/'), urlCanonica('https://facebook.com/reel/2250193115564356'));
+});
+test('frescura: si el generador está al día pero la página no publica, no es falla del generador', () => {
+  const { generadorVivo } = require('../src/frescura');
+  const ahora = Date.parse('2026-12-06T01:40:00Z');
+  assert.equal(generadorVivo({ lastBuildDate: 'Sun, 06 Dec 2026 01:33:23 GMT' }, ahora), true);     // OlaManta en rss.app
+  assert.equal(generadorVivo({ lastBuildDate: 'Sat, 05 Dec 2026 17:45:27 -0000' }, ahora), false);  // 8 h atrás
+  assert.equal(generadorVivo({}, ahora), false);                                                     // FetchRSS no trae lastBuildDate
+  const { esGenerado } = require('../src/frescura');
+  assert.equal(esGenerado(FEEDS.find(f => f.id === 'olamanta_fb')), true);
 });
