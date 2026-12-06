@@ -95,10 +95,16 @@ function registrarRutas(app) {
     res.json({ ok: true, indicadores: data || [] });
   });
   app.put('/api/admin/indicadores/:clave', auth('indicadores'), async (req, res) => {
-    const clave = String(req.params.clave || ''); if (!/^[a-z0-9_]{2,40}$/.test(clave)) return res.status(400).json({ ok: false, error: 'Clave inválida' });
-    const valor = String(req.body?.valor ?? '').trim().slice(0, 40), nota = String(req.body?.nota ?? '').trim().slice(0, 160);
-    const { error } = await supabase.from('indicadores').update({ valor: valor || null, nota: nota || null, actualizado_en: new Date().toISOString() }).eq('clave', clave);
+    const clave = String(req.params.clave || '');
+    const clavesPermitidas = new Set(['riesgo_pais','gasolina_extra','gasolina_ecopais','gasolina_super','diesel','sbu','canasta_basica','petroleo_wti','inflacion']);
+    if (!clavesPermitidas.has(clave)) return res.status(400).json({ ok: false, error: 'Indicador no permitido' });
+    const valor = String(req.body?.valor ?? '').trim(), nota = String(req.body?.nota ?? '').trim().replace(/[\u0000-\u001F\u007F]/g, ' ').slice(0, 500);
+    if (valor && (!/^-?\d{1,8}(?:[.,]\d{1,4})?$/.test(valor) || !Number.isFinite(Number(valor.replace(',', '.'))))) return res.status(400).json({ ok: false, error: 'El valor debe ser numérico (máximo 8 enteros y 4 decimales)' });
+    const previo = await supabase.from('indicadores').select('unidad').eq('clave', clave).maybeSingle();
+    const actualizado = new Date().toISOString();
+    const { error } = await supabase.from('indicadores').update({ valor: valor ? valor.replace(',', '.') : null, nota: nota || null, actualizado_en: actualizado }).eq('clave', clave);
     if (error) return res.status(500).json({ ok: false, error: 'No se pudo guardar' });
+    if (valor) { const h = await supabase.from('indicadores_historial').insert({ clave, valor: valor.replace(',', '.'), unidad: previo.data?.unidad || null, fuente: 'Edición administrativa', registrado_en: actualizado }); if (h.error && !/does not exist|schema cache/i.test(h.error.message || '')) console.warn('Historial indicador:', h.error.message); }
     await auditar(req, 'editar_indicador', clave, { valor, nota });
     res.json({ ok: true });
   });
@@ -123,7 +129,7 @@ function registrarRutas(app) {
     const hace24 = new Date(Date.now() - 864e5).toISOString();
     const [total, ult24, rep, subs] = await Promise.all([cuenta('noticias'), cuenta('noticias', q => q.gte('publicado_en', hace24)), cuenta('reportes', q => q.eq('estado', 'pendiente')), cuenta('push_subs')]);
     const fuentes = (getEstado() || []);
-    res.json({ ok: true, version: '3.1.0', uptime_s: Math.floor(process.uptime()), escritura: diagnostico, noticias_total: total, noticias_24h: ult24, reportes_pendientes: rep, suscriptores_push: subs,
+    res.json({ ok: true, version: '3.3.0', uptime_s: Math.floor(process.uptime()), escritura: diagnostico, noticias_total: total, noticias_24h: ult24, reportes_pendientes: rep, suscriptores_push: subs,
       fuentes_total: fuentes.length, fuentes_con_falla: fuentes.filter(f => f.ok === false || f.fails > 0).length, node: process.version });
   });
 

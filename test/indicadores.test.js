@@ -34,3 +34,7 @@ test('FRED: ignora puntos de días sin cotización y toma último valor numéric
 test('FRED: devuelve null si no hay cotización numérica', () => {
   assert.equal(extraerWti('observation_date,DCOILWTICO\n2026-12-03,.'), null);
 });
+
+test('FRED: rechaza valores CSV malformados en lugar de interpretarlos como precios', () => {
+  assert.equal(extraerWti('observation_date,DCOILWTICO\n2026-12-03,12x3'), null);
+});

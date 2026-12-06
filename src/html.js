@@ -5,10 +5,11 @@
 
 const axios = require('axios');
 const { BROWSER_UA } = require('./http');
+const { bloquearRedireccionPrivada } = require('./urlsegura');
 
 async function getHtml(url) {
   const r = await axios.get(url, {
-    timeout: 15000, maxRedirects: 5, responseType: 'text', transformResponse: [d => d],
+    timeout: 15000, maxRedirects: 5, beforeRedirect: bloquearRedireccionPrivada, responseType: 'text', transformResponse: [d => d],
     headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8', 'Accept-Language': 'es-EC,es;q=0.9' },
   });
   return String(r.data || '');

@@ -6,6 +6,7 @@ const cubetas = new Map();
 function dentroDelLimite(clave, max, ms) {
   const ahora = Date.now();
   const c = cubetas.get(clave);
+  if (cubetas.size > 10000) { for (const [k, v] of cubetas) if (ahora > v.fin) cubetas.delete(k); if (cubetas.size > 12000) cubetas.clear(); }
   if (!c || ahora > c.fin) { cubetas.set(clave, { n: 1, fin: ahora + ms }); return true; }
   c.n++;
   return c.n <= max;
@@ -24,7 +25,7 @@ function limitador({ nombre, max, ms }) {
 function tokenAdminValido(req) {
   const esperado = process.env.ADMIN_TOKEN || '';
   if (!esperado) return false;
-  const dado = String(req.headers['x-admin-token'] || req.query.token || '');
+  const dado = String(req.headers['x-admin-token'] || '');
   const a = crypto.createHash('sha256').update(dado).digest();
   const b = crypto.createHash('sha256').update(esperado).digest();
   return crypto.timingSafeEqual(a, b);

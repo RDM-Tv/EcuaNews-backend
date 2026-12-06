@@ -52,3 +52,16 @@ test('imágenes: toma data-src y URLs sin extensión; ignora logos y píxeles', 
   const html = '<img src="/logo.png" width="40"><img width="1" height="1" src="https://t.com/p.gif"><img data-src="https://cdn.sitio.com/foto?id=77&w=800" src="data:image/gif;base64,xx">';
   assert.equal(primeraImagenHtml(html), 'https://cdn.sitio.com/foto?id=77&w=800');
 });
+<<<<<<< HEAD
+=======
+
+test('la limpieza de duplicados de producción no borra noticias automáticamente', async () => {
+  const { eliminarDuplicados } = require('../src/dedup');
+  const filas = [fila('a','Un titular suficientemente largo para una noticia nacional','https://x.com/1'),fila('b','Un titular suficientemente largo para una noticia nacional','https://y.com/2')];
+  let eliminaciones = 0;
+  const query = { neq(){return this;}, gte(){return this;}, order(){return this;}, range(){return Promise.resolve({data:filas,error:null});} };
+  const db = { from(){return {select(){return query;},delete(){eliminaciones++;return this;},in(){eliminaciones++;return Promise.resolve({error:null});}};} };
+  const r=await eliminarDuplicados(db);
+  assert.equal(r.eliminadas,0);assert.equal(r.modo,'revision_no_destructiva');assert.equal(eliminaciones,0);
+});
+>>>>>>> d9aa375 (actualizacion EcuaNews)

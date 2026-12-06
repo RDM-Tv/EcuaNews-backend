@@ -8,12 +8,21 @@
 // Privacidad: NO se guarda la IP ni datos personales; solo un identificador aleatorio anónimo.
 
 const crypto = require('crypto');
+const net = require('net');
+const dns = require('dns').promises;
+const { hostPrivado } = require('./urlsegura');
 const { fetchFeed } = require('./http');
 const { getHtml, listar } = require('./html');
 const { createClient } = require('@supabase/supabase-js');
 
-const sa = process.env.SUPABASE_SERVICE_KEY
-  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { auth: { persistSession: false } })
+const SERVICE_KEY = String(process.env.SUPABASE_SERVICE_KEY || '').trim().replace(/^['"]|['"]$/g, '').replace(/\s+/g, '');
+function esClavePrivilegiada(k) {
+  if (/^sb_secret_/.test(k)) return true;
+  try { return JSON.parse(Buffer.from(k.split('.')[1], 'base64url').toString()).role === 'service_role'; }
+  catch (_) { return false; }
+}
+const sa = SERVICE_KEY && esClavePrivilegiada(SERVICE_KEY)
+  ? createClient(process.env.SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
 
 // Qué tipo de clave se puso en SUPABASE_SERVICE_KEY (para avisar si se pegó la equivocada)
@@ -135,11 +144,31 @@ function registrarRutas(app, getEstadoFuentes) {
     let url = String(req.query.url || '').trim();
     if (!url) return res.json({ ok: false, intentos: ['Escribe la dirección del medio'] });
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    let parsed;
+    try { parsed = new URL(url); } catch (_) { return res.json({ ok: false, intentos: ['Dirección no válida'] }); }
+    const hostLower = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const ipType = net.isIP(hostLower);
+    const ipPrivada = ip => {
+      if (ipType === 4) { const a = hostLower.split('.').map(Number); return a[0] === 10 || a[0] === 127 || a[0] === 0 || (a[0] === 169 && a[1] === 254) || (a[0] === 172 && a[1] >= 16 && a[1] <= 31) || (a[0] === 192 && a[1] === 168); }
+      if (ipType === 6) return hostLower === '::1' || hostLower === '::' || hostLower.startsWith('fc') || hostLower.startsWith('fd') || hostLower.startsWith('fe80:');
+      return false;
+    };
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || !parsed.hostname || hostLower === 'localhost' || hostLower.endsWith('.localhost') || hostLower.endsWith('.local') || ipPrivada()) {
+      return res.status(400).json({ ok: false, intentos: ['Solo se permiten URLs HTTP/HTTPS de servidores públicos.'] });
+    }
+    // También se valida DNS: evita dominios que resuelvan a redes privadas o metadatos cloud.
+    if (!ipType) {
+      try {
+        const direcciones = await dns.lookup(hostLower, { all: true, verbatim: true });
+        const privada = a => hostPrivado(a.address);
+        if (!direcciones.length || direcciones.some(privada)) return res.status(400).json({ ok: false, intentos: ['El dominio no resuelve a una dirección pública permitida.'] });
+      } catch (_) { return res.status(400).json({ ok: false, intentos: ['No se pudo validar el dominio.'] }); }
+    }
     const intentos = [];
     const muestra = it => ({ titulo: String(it.title || '').slice(0, 140), link: it.link, fecha: it.pubDate || it.isoDate || '' });
     const msg = e => String(e.message || e).split('\n')[0].slice(0, 120);
     let host = '';
-    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return res.json({ ok: false, intentos: ['Dirección no válida'] }); }
+    try { host = parsed.hostname.replace(/^www\./, ''); } catch (e) { return res.json({ ok: false, intentos: ['Dirección no válida'] }); }
     try {
       const f = await fetchFeed(url);
       if (f.items && f.items.length) return res.json({ ok: true, tipo: 'rss', url, host, total: f.items.length, muestra: f.items.slice(0, 5).map(muestra) });

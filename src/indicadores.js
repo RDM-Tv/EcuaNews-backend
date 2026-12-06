@@ -2,6 +2,10 @@
 // Solo persiste valores cuando la fuente y el patrón esperado se verifican.
 // Los indicadores sin extracción oficial fiable permanecen intactos (nunca se inventan).
 const axios = require('axios');
+<<<<<<< HEAD
+=======
+let actualizacionEnCurso = null;
+>>>>>>> d9aa375 (actualizacion EcuaNews)
 const FUENTES = {
 riesgo_pais: 'https://contenido.bce.fin.ec/estadisticas-de-publicaciones-generales/',
 inflacion: 'https://www.ecuadorencifras.gob.ec/indice-de-precios-al-consumidor-ipc/',
@@ -57,15 +61,26 @@ return /Salario B[aá]sico Unificado[\s\S]{0,500}?USD\s500(?:[,.]00)?/i.test(tex
 function extraerWti(csv) {
 const filas = String(csv || '').split(/\r?\n/).map(x => x.trim());
 for (let i = filas.length - 1; i >= 0; i--) {
+<<<<<<< HEAD
 const m = /^(20\d{2}-\d{2}-\d{2}),((?:\d+.?\d*)|(?:\.\d+))$/.exec(filas[i]);
+=======
+const m = /^(20\d{2}-\d{2}-\d{2}),((?:\d+(?:\.\d+)?)|(?:\.\d+))$/.exec(filas[i]);
+>>>>>>> d9aa375 (actualizacion EcuaNews)
 if (!m) continue; // FRED usa "." para días sin cotización.
 const valor = Number(m[2]);
 if (!Number.isFinite(valor) || valor <= 0) continue;
 return { valor: valor.toFixed(2), fecha: m[1] };
+<<<<<<< HEAD
 }
 return null;
 }
 async function actualizarIndicadores() {
+=======
+}
+return null;
+}
+async function ejecutarActualizacion() {
+>>>>>>> d9aa375 (actualizacion EcuaNews)
 const { supabase, usaServicio } = require('./db');
 if (!usaServicio) return { ok: false, omitido: true, motivo: 'Se requiere SUPABASE_SERVICE_KEY service_role para la actualización automática.' };
 const resultados = [];
@@ -90,8 +105,15 @@ const valor = dato && typeof dato === 'object' ? dato.valor : dato;
 if (valor == null || !Number.isFinite(Number(valor))) { resultados.push({ clave, ok: false, motivo: 'No se encontró un valor verificable; se conserva el anterior.' }); continue; }
 const periodo = dato && typeof dato === 'object' && dato.fecha ? `· Dato publicado: ${dato.fecha}` : '';
 const nota = `${fuente}${periodo} · Verificado: ${new Date().toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })} · ${url}`;
+<<<<<<< HEAD
 const { error } = await supabase.from('indicadores').update({ valor: String(valor), unidad, nota, actualizado_en: new Date().toISOString() }).eq('clave', clave);
 if (error) throw error;
+=======
+const actualizado = new Date().toISOString();
+const { error } = await supabase.from('indicadores').update({ valor: String(valor), unidad, nota, actualizado_en: actualizado }).eq('clave', clave);
+if (error) throw error;
+await supabase.from('indicadores_historial').insert({ clave, valor: String(valor), unidad, fuente: fuente.split('·')[0].trim(), registrado_en: actualizado }).then(({error:e}) => { if(e && !/does not exist|schema cache/i.test(e.message||'')) console.warn('Historial indicador:',e.message); });
+>>>>>>> d9aa375 (actualizacion EcuaNews)
 resultados.push({ clave, ok: true, valor: String(valor) });
 } catch (e) { resultados.push({ clave, ok: false, motivo: String(e.message || e).slice(0, 180) }); }
 }
@@ -111,8 +133,15 @@ resultados.push({ clave, ok: false, motivo: 'No se pudo validar el precio vigent
 continue;
 }
 const nota = `${fuente} · Consultado: ${fechaEcuador()} · ${FUENTES.combustibles}`;
+<<<<<<< HEAD
 const { error } = await supabase.from('indicadores').update({ valor: String(valor), unidad, nota, actualizado_en: new Date().toISOString() }).eq('clave', clave);
 if (error) throw error;
+=======
+const actualizado = new Date().toISOString();
+const { error } = await supabase.from('indicadores').update({ valor: String(valor), unidad, nota, actualizado_en: actualizado }).eq('clave', clave);
+if (error) throw error;
+await supabase.from('indicadores_historial').insert({ clave, valor: String(valor), unidad, fuente: fuente.split('·')[0].trim(), registrado_en: actualizado }).then(({error:e}) => { if(e && !/does not exist|schema cache/i.test(e.message||'')) console.warn('Historial indicador:',e.message); });
+>>>>>>> d9aa375 (actualizacion EcuaNews)
 resultados.push({ clave, ok: true, valor: String(valor) });
 }
 } catch (e) {
@@ -122,5 +151,14 @@ resultados.push({ clave, ok: false, motivo: `Fuente de precios no disponible: ${
 const ok = resultados.filter(x => x.ok).length;
 console.log(`📈 Indicadores automáticos: ${ok} actualizados / ${resultados.length} revisados`);
 return { ok: true, actualizados: ok, resultados };
+<<<<<<< HEAD
+=======
+}
+// Evita que el cron y una petición manual ejecuten scraping y escrituras simultáneamente.
+function actualizarIndicadores() {
+if (actualizacionEnCurso) return actualizacionEnCurso;
+actualizacionEnCurso = ejecutarActualizacion().finally(() => { actualizacionEnCurso = null; });
+return actualizacionEnCurso;
+>>>>>>> d9aa375 (actualizacion EcuaNews)
 }
 module.exports = { actualizarIndicadores, extraerRiesgo, extraerInflacion, extraerCanasta, extraerCombustible, extraerSbu, extraerSbu2027, extraerWti, fechaEcuador };

@@ -5,6 +5,7 @@
 
 const axios = require('axios');
 const Parser = require('rss-parser');
+const { bloquearRedireccionPrivada } = require('./urlsegura');
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -40,6 +41,7 @@ async function getTextUnaVez(url, extraHeaders = {}, intento = 1) {
     family: 4,                                              // Render no tiene IPv6: evita el error ENETUNREACH
     timeout: intento === 1 ? 15000 : 25000,
     maxRedirects: 5,
+    beforeRedirect: bloquearRedireccionPrivada,
     responseType: 'text',
     transformResponse: [d => d],
     headers: {

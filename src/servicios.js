@@ -5,6 +5,7 @@
 const axios = require('axios');
 const { supabase } = require('./db');
 const { has } = require('./classifier');
+const { enriquecerFrescura } = require('./frescura_indicadores');
 
 // Ligas principales (se consultan una por una) · [slug de ESPN, nombre]
 const LIGAS = [
@@ -109,10 +110,24 @@ function registrarRutas(app) {
     catch (e) { res.status(500).json({ ok: false, error: 'No se pudo contar' }); }
   });
 
+  app.get('/api/indicadores/historial', async (req,res) => {
+    try {
+      const clave=String(req.query.clave||'');
+      const permitidas=new Set(['riesgo_pais','gasolina_extra','gasolina_ecopais','gasolina_super','diesel','sbu','canasta_basica','petroleo_wti','inflacion']);
+      if(!permitidas.has(clave))return res.status(400).json({ok:false,error:'Indicador inválido'});
+      const dias=Math.max(7,Math.min(730,Number.parseInt(req.query.dias||'180',10)||180));
+      const desde=new Date(Date.now()-dias*86400000).toISOString();
+      const {data,error}=await supabase.from('indicadores_historial').select('clave,valor,unidad,fuente,registrado_en').eq('clave',clave).gte('registrado_en',desde).order('registrado_en',{ascending:true}).limit(1000);
+      if(error){if(/does not exist|schema cache/i.test(error.message||''))return res.status(503).json({ok:false,error:'Ejecuta la migración supabase_tercera_entrega.sql para activar el histórico.'});throw error;}
+      res.set('Cache-Control','public, max-age=120, stale-while-revalidate=300');
+      res.json({ok:true,clave,dias,puntos:data||[]});
+    }catch(e){res.status(500).json({ok:false,error:'No se pudo consultar el histórico'});}
+  });
   app.get('/api/indicadores', async (req, res) => {
     const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,actualizado_en').order('orden', { ascending: true });
-    if (error) return res.json({ ok: true, indicadores: [] });   // la tabla aún no existe: no es un error para el lector
-    res.set('Cache-Control', 'public, max-age=60').json({ ok: true, indicadores: data || [] });
+    if (error) return res.status(200).json({ ok: true, indicadores: [], aviso: 'No se pudo leer la tabla indicadores. Ejecuta supabase_indicadores.sql y revisa los permisos de lectura pública.', codigo: error.code || null });
+    const indicadores = (data || []).map(x => enriquecerFrescura(x));
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120').json({ ok: true, indicadores, total: indicadores.length, consultado_en: new Date().toISOString() });
   });
 }
 

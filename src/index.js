@@ -23,19 +23,42 @@ const INTERVAL = 15; // cada 15 minutos, fijo
 
 const { supabase } = require('./db');
 const { actualizarIndicadores } = require('./indicadores');
+const { agruparCoberturas } = require('./coberturas');
 
 app.set('trust proxy', 1);                       // Render pone UN proxy delante: así req.ip no se puede falsificar
 app.disable('x-powered-by');
-app.use(cors());
-app.use(express.json({ limit: '20kb' }));         // cuerpos pequeños: nadie necesita enviar más
+const ORIGENES_PERMITIDOS = new Set((process.env.CORS_ORIGINS || 'https://rdm-tv.github.io').split(',').map(x => x.trim()).filter(Boolean));
+app.use(cors({
+  origin(origin, cb) {
+    // Clientes sin Origin (health checks, cron y herramientas servidor-servidor) siguen permitidos.
+    if (!origin || ORIGENES_PERMITIDOS.has(origin)) return cb(null, true);
+    return cb(new Error('Origen no permitido por CORS'));
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'x-admin-token', 'Authorization'],
+  maxAge: 600,
+}));
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+  });
+  next();
+});
+app.use(express.json({ limit: '20kb', strict: true }));         // cuerpos pequeños: nadie necesita enviar más
 app.use('/api', limitador({ nombre: 'api', max: 300, ms: 60000 }));   // 300 solicitudes por minuto por IP
 
 // GET /api/noticias   (ciudad, categoria, q, solo, fuente, desde, limit, offset)
 // Orden estable: fecha y, si empatan, id (así la paginación no repite ni salta notas).
 const ORDEN = q => q.order('publicado_en', { ascending: false }).order('id', { ascending: true });
+// Campos que consume el sitio público; evita exponer columnas internas de la base de datos.
+const COLUMNAS_PUBLICAS = 'id,titulo,resumen,fuente_id,fuente_nombre,ciudad,ciudad_label,categoria,tipo,url,img_url,publicado_en';
 // Consulta base de noticias (sin enlaces de redirección de Google)
 const baseNoticias = (categoria, f = {}) => {
-  let q = supabase.from('noticias').select('*', { count: 'exact' }).not('url', 'ilike', '%news.google.com%');
+  let q = supabase.from('noticias').select(COLUMNAS_PUBLICAS, { count: 'exact' }).not('url', 'ilike', '%news.google.com%');
   if (categoria) q = q.eq('categoria', categoria);
   if (f.fuente) q = q.eq('fuente_id', f.fuente);
   else if (SOLO_ALERTAS.length) q = q.not('fuente_id', 'in', `(${SOLO_ALERTAS.join(',')})`);   // avisos de emergencia: solo van a la pestaña Emergencias
@@ -98,10 +121,30 @@ app.get('/api/noticias', async (req, res) => {
   }
 });
 
+// Coberturas: agrupa publicaciones relacionadas sin borrar ni fusionar las notas originales.
+app.get('/api/coberturas', async (req, res) => {
+  try {
+    const limit = entero(req.query.limit, 350, 50, 500);
+    const desde = new Date(Date.now() - 72 * 3600000).toISOString();
+    let q = supabase.from('noticias').select(COLUMNAS_PUBLICAS).gte('publicado_en', desde)
+      .neq('tipo', 'youtube').order('publicado_en', { ascending: false }).limit(limit);
+    const categoria = String(req.query.categoria || '');
+    if (categoria && categoria !== 'todas') {
+      if (!CATEGORIAS.has(categoria)) return res.status(400).json({ok:false,error:'Categoría inválida'});
+      q = q.eq('categoria', categoria);
+    }
+    const {data,error}=await q;
+    if(error)return res.status(500).json({ok:false,error:'No se pudieron consultar coberturas'});
+    const grupos=agruparCoberturas(data||[]);
+    res.set('Cache-Control','public, max-age=60, stale-while-revalidate=120');
+    res.json({ok:true,coberturas:grupos,noticias_analizadas:(data||[]).length,actualizado:new Date().toISOString(),metodo:'similitud_textual_no_confirmatoria'});
+  } catch(e){res.status(500).json({ok:false,error:'Error interno'});}
+});
+
 app.get('/api/noticias/:id', async (req, res) => {
   const id = idNoticia(req.params.id);
   if (!id) return res.status(400).json({ ok: false, error: 'Identificador inválido' });
-  const { data, error } = await supabase.from('noticias').select('*').eq('id', id).single();
+  const { data, error } = await supabase.from('noticias').select(COLUMNAS_PUBLICAS).eq('id', id).single();
   if (error) return res.status(404).json({ ok: false, error: 'No encontrada' });
   res.json({ ok: true, noticia: data });
 });
@@ -109,7 +152,7 @@ app.get('/api/noticias/:id', async (req, res) => {
 // GET /api/ciudades
 app.get('/api/ciudades', async (req, res) => {
   const { data, error } = await supabase
-    .from('noticias').select('ciudad, ciudad_label')
+    .from('noticias').select('ciudad,ciudad_label')
     .gte('publicado_en', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
   if (error) return res.status(500).json({ ok: false, error: error.message });
   const counts = {};
@@ -124,7 +167,7 @@ app.get('/api/ciudades', async (req, res) => {
 let cacheFuentes = { t: 0, d: null };
 app.get('/api/fuentes', async (req, res) => {
   if (cacheFuentes.d && Date.now() - cacheFuentes.t < 600000) return res.json({ ok: true, fuentes: cacheFuentes.d });
-  const { data, error } = await supabase.from('noticias').select('fuente_id, fuente_nombre, publicado_en').order('publicado_en', { ascending: false }).limit(5000);
+  const { data, error } = await supabase.from('noticias').select('fuente_id,fuente_nombre,publicado_en').order('publicado_en', { ascending: false }).limit(5000);
   if (error) return res.status(500).json({ ok: false, error: 'Error al consultar' });
   const fuentes = {};
   for (const row of data || []) {
@@ -141,7 +184,7 @@ app.get('/api/rss', async (req, res) => {
   try {
     const ciudad = CIUDADES.has(String(req.query.ciudad)) ? String(req.query.ciudad) : '';
     const categoria = CATEGORIAS.has(String(req.query.categoria)) ? String(req.query.categoria) : '';
-    let query = supabase.from('noticias').select('*')
+    let query = supabase.from('noticias').select(COLUMNAS_PUBLICAS)
       .order('publicado_en', { ascending: false }).limit(30);
     if (ciudad) query = query.eq('ciudad', ciudad);
     if (categoria) query = query.eq('categoria', categoria);
@@ -179,7 +222,7 @@ app.get('/api/config', (req, res) => {
 
 // GET /api/health
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: '3.1.0', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
+  res.json({ ok: true, version: '3.3.0', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
 });
 
 // POST /api/fetch — actualizar ahora.
@@ -214,11 +257,11 @@ app.post('/api/reportar', limitador({ nombre: 'reporte', max: 10, ms: 600000 }),
   } catch (e) { res.status(500).json({ ok: false, error: 'Error interno' }); }
 });
 
-// GET /api/admin/reclasificar?token=ADMIN_TOKEN  — corrige noticias ya guardadas con el clasificador nuevo
-app.get('/api/admin/reclasificar', async (req, res) => {
+// POST /api/admin/reclasificar — operación mutante protegida; nunca ejecutar mediante GET.
+app.post('/api/admin/reclasificar', async (req, res) => {
   if (!process.env.ADMIN_TOKEN) return res.status(503).json({ ok: false, error: 'ADMIN_TOKEN no está configurado en Render' });
   if (!tokenAdminValido(req)) return res.status(401).json({ ok: false, error: 'clave incorrecta' });
-  res.json(await reclasificarTodo({ duplicados: req.query.duplicados === '1' }));
+  res.json(await reclasificarTodo({ duplicados: req.body?.duplicados === true }));
 });
 
 // Indicadores económicos: revisión automática diaria a las 06:15 (hora de Ecuador).
