@@ -7,7 +7,7 @@ const { supabase } = require('./db');
 const { has } = require('./classifier');
 const { enriquecerFrescura } = require('./frescura_indicadores');
 const { PERMITIDAS, claveHistorialValida, seriePublicaWti, construirSerie } = require('./historial');
-const { refrescarSiVencido, esClaveMercado } = require('./mercados');
+const { refrescarSiVencido, esClaveMercado, fallosRecientes } = require('./mercados');
 
 // Ligas principales (se consultan una por una) · [slug de ESPN, nombre]
 const LIGAS = [
@@ -151,7 +151,7 @@ function registrarRutas(app) {
       } else actualizando = refrescarSiVencido(data);
       const f = x => ({ ...enriquecerFrescura(x), variacion: x.variacion === undefined || x.variacion === null ? null : Number(x.variacion) });
       const por = p => (data || []).filter(x => x.clave.startsWith(p)).map(f);
-      res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=40').json({ ok: true, cripto: por('cripto_'), metales: por('metal_'), acciones: por('accion_'), actualizando, consultado_en: new Date().toISOString() });
+      res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=40').json({ ok: true, cripto: por('cripto_'), metales: por('metal_'), acciones: por('accion_'), actualizando, fallos: fallosRecientes(), consultado_en: new Date().toISOString() });
     } catch (e) { console.error('Mercados:', e.message || e); res.status(200).json({ ok: true, cripto: [], metales: [], acciones: [], aviso: 'No se pudo consultar los mercados en este momento.' }); }
   });
   app.get('/api/indicadores', async (req, res) => {

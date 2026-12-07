@@ -31,6 +31,8 @@ const CLAVE_HISTORIAL = /^(cripto_[1-3]|metal_[a-z]{3,10}|accion_[a-z]{1,5})$/;
 
 let enCurso = null;
 let ultimoIntento = 0;
+let ultimosFallos = [];
+const fallosRecientes = () => ultimosFallos.slice();
 
 const numero = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 const redondeo = (n, d) => Number(n.toFixed(d));
@@ -83,19 +85,46 @@ function extraerYahoo(json) {
   return { precio, variacion: pct(precio, previo), t: (Number(meta.regularMarketTime) || 0) * 1000 || Date.now() };
 }
 
+function extraerKraken(json) {
+  const r = json && json.result; if (!r) return [];
+  const MAPA = [['XBT', 'Bitcoin', 'BTC'], ['ETH', 'Ethereum', 'ETH'], ['XRP', 'XRP', 'XRP']];
+  const out = [];
+  for (const [k, nombre, sym] of MAPA) {
+    const par = Object.keys(r).find(x => x.includes(k)); const d = par && r[par];
+    const precio = d && numero(d.c && d.c[0]); if (!precio) continue;
+    out.push({ nombre, sym, precio, variacion: pct(precio, d.o), capitalizacion: null, t: Date.now() });
+  }
+  return out;
+}
+function extraerNasdaq(json) {
+  const d = json && json.data && json.data.primaryData; if (!d) return null;
+  const precio = numero(String(d.lastSalePrice || '').replace(/[$,]/g, '')); if (!precio) return null;
+  const v = Number(String(d.percentageChange || '').replace(/[%+,]/g, ''));
+  return { precio, variacion: Number.isFinite(v) ? redondeo(v, 2) : null, t: Date.now() };
+}
+function extraerFinnhub(json) {
+  const precio = numero(json && json.c); if (!precio) return null;
+  return { precio, variacion: pct(precio, json.pc), t: (Number(json.t) || 0) * 1000 || Date.now() };
+}
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const NAV = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Accept: 'application/json,text/plain,*/*', 'Accept-Language': 'en-US,en;q=0.9' };
+
 // ── Descargas ──
 async function pedir(url, opciones = {}) {
   return (await axios.get(url, { timeout: 15000, headers: { 'User-Agent': UA, Accept: 'application/json,text/csv,*/*' }, ...opciones })).data;
 }
 
 async function leerCripto() {
-  const url = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=12&page=1&sparkline=false&price_change_percentage=24h';
-  const top = extraerCripto(await pedir(url));
-  if (top.length < 3) throw new Error('CoinGecko devolvió menos de 3 criptomonedas válidas');
+  let top = [], fuente = 'CoinGecko', motivo = '';
+  try { top = extraerCripto(await pedir('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=12&page=1&sparkline=false&price_change_percentage=24h', { headers: NAV })); } catch (e) { motivo = String(e.message || e); }
+  if (top.length < 3) {   // CoinGecko limita o bloquea IPs de servidores: respaldo con Kraken (BTC, ETH, XRP)
+    try { top = extraerKraken(await pedir('https://api.kraken.com/0/public/Ticker?pair=XBTUSD,ETHUSD,XRPUSD', { headers: NAV })); fuente = 'Kraken'; } catch (e) { throw new Error(`CoinGecko: ${motivo || 'sin datos'} · Kraken: ${String(e.message || e)}`); }
+  }
+  if (top.length < 3) throw new Error(`Sin criptomonedas válidas (CoinGecko: ${motivo || 'sin datos'})`);
   return top.map((c, i) => ({
     clave: `cripto_${i + 1}`, etiqueta: `${c.nombre} (${c.sym})`, valor: formatoPrecio(c.precio), unidad: 'USD', variacion: c.variacion, orden: 210 + i * 10,
     categoria: 'cripto',
-    nota: `CoinGecko · puesto ${i + 1} por capitalización (sin stablecoins)${c.capitalizacion ? ` · capitalización ≈ US$ ${(c.capitalizacion / 1e9).toFixed(0)} mil millones` : ''} · variación 24 h · dato de ${horaEcuador(c.t)} (hora de Ecuador)`,
+    nota: `${fuente} · ${fuente === 'CoinGecko' ? `puesto ${i + 1} por capitalización (sin stablecoins)${c.capitalizacion ? ` · capitalización ≈ US$ ${(c.capitalizacion / 1e9).toFixed(0)} mil millones` : ''}` : 'precio de mercado'} · variación 24 h · dato de ${horaEcuador(c.t)} (hora de Ecuador)`,
   }));
 }
 
@@ -109,13 +138,17 @@ async function leerMetal(m) {
 }
 
 async function leerAccion(a) {
-  let dato = null, fuente = 'Yahoo Finance';
-  try { dato = extraerYahoo(await pedir(`https://query1.finance.yahoo.com/v8/finance/chart/${a.sym}?interval=1d&range=1d`)); } catch (e) { /* respaldo */ }
-  if (!dato) {
-    const s = extraerStooq(await pedir(`https://stooq.com/q/l/?s=${a.sym.toLowerCase()}.us&f=sd2t2ohlcv&h&e=csv`, { responseType: 'text', transformResponse: [x => x] }));
-    if (s) { dato = { ...s, variacion: null }; fuente = 'Stooq'; }
-  }
-  if (!dato) throw new Error(`Sin cotización válida para ${a.sym}`);
+  const intentos = [];
+  const probar = async (nombre, fn) => { try { const d = await fn(); if (d) return { d, fuente: nombre }; intentos.push(`${nombre}: sin datos`); } catch (e) { intentos.push(`${nombre}: ${String((e.response && e.response.status) || e.message || e).slice(0, 40)}`); } return null; };
+  const clave = process.env.FINNHUB_API_KEY;
+  let r = null;
+  if (clave) r = await probar('Finnhub', async () => extraerFinnhub(await pedir(`https://finnhub.io/api/v1/quote?symbol=${a.sym}&token=${encodeURIComponent(clave)}`)));
+  if (!r) r = await probar('Yahoo Finance', async () => extraerYahoo(await pedir(`https://query1.finance.yahoo.com/v8/finance/chart/${a.sym}?interval=1d&range=1d`, { headers: NAV })));
+  if (!r) r = await probar('Yahoo Finance', async () => extraerYahoo(await pedir(`https://query2.finance.yahoo.com/v8/finance/chart/${a.sym}?interval=1d&range=1d`, { headers: NAV })));
+  if (!r) r = await probar('Nasdaq', async () => extraerNasdaq(await pedir(`https://api.nasdaq.com/api/quote/${a.sym}/info?assetclass=stocks`, { headers: { ...NAV, Origin: 'https://www.nasdaq.com', Referer: 'https://www.nasdaq.com/' } })));
+  if (!r) r = await probar('Stooq', async () => { const s = extraerStooq(await pedir(`https://stooq.com/q/l/?s=${a.sym.toLowerCase()}.us&f=sd2t2ohlcv&h&e=csv`, { responseType: 'text', transformResponse: [x => x] })); return s && { ...s, variacion: null }; });
+  if (!r) throw new Error(`Sin cotización para ${a.sym} (${intentos.join(' · ')})`);
+  const { d: dato, fuente } = r;
   return { clave: a.clave, etiqueta: a.etiqueta, valor: formatoPrecio(dato.precio), unidad: 'USD', variacion: dato.variacion, orden: a.orden, categoria: 'accion',
     nota: `${fuente} · ${a.sym} · última cotización ${horaEcuador(dato.t)} (hora de Ecuador) · puede tener retraso de hasta 15 min`, simbolo: a.sym };
 }
@@ -153,9 +186,11 @@ async function ejecutar({ grupos = ['cripto', 'metales', 'acciones'], historial 
   };
   if (grupos.includes('cripto')) await correr('cripto', leerCripto);
   if (grupos.includes('metales')) for (const m of METALES) await correr(m.clave, async () => { const f = await leerMetal(m); f.variacion = await variacionDesdeHistorial(supabase, f.clave, f.valor); return f; });
-  if (grupos.includes('acciones')) for (const a of ACCIONES) await correr(a.clave, () => leerAccion(a));
+  if (grupos.includes('acciones')) for (const a of ACCIONES) { await correr(a.clave, () => leerAccion(a)); await espera(700); }   // en serie: evita el límite de peticiones por segundo
   const ok = resultados.filter(r => r.ok).length;
+  ultimosFallos = resultados.filter(r => !r.ok).map(r => `${r.clave}: ${r.motivo}`).slice(0, 12);
   console.log(`📊 Mercados: ${ok} actualizados / ${resultados.length} revisados`);
+  ultimosFallos.forEach(f => console.warn('   ⚠️', f));
   return { ok: true, actualizados: ok, resultados };
 }
 
@@ -196,4 +231,4 @@ function refrescarSiVencido(filas) {
   return true;
 }
 
-module.exports = { actualizarMercados, refrescarSiVencido, gruposVencidos, bolsaAbierta, esClaveMercado, CLAVE_HISTORIAL, extraerCripto, extraerOroApi, extraerStooq, extraerYahoo, pct, formatoPrecio, METALES, ACCIONES };
+module.exports = { fallosRecientes, extraerKraken, extraerNasdaq, extraerFinnhub, actualizarMercados, refrescarSiVencido, gruposVencidos, bolsaAbierta, esClaveMercado, CLAVE_HISTORIAL, extraerCripto, extraerOroApi, extraerStooq, extraerYahoo, pct, formatoPrecio, METALES, ACCIONES };
