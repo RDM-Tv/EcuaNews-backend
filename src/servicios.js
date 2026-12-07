@@ -6,7 +6,8 @@ const axios = require('axios');
 const { supabase } = require('./db');
 const { has } = require('./classifier');
 const { enriquecerFrescura } = require('./frescura_indicadores');
-const { PERMITIDAS, seriePublicaWti, construirSerie } = require('./historial');
+const { PERMITIDAS, claveHistorialValida, seriePublicaWti, construirSerie } = require('./historial');
+const { refrescarSiVencido, esClaveMercado } = require('./mercados');
 
 // Ligas principales (se consultan una por una) · [slug de ESPN, nombre]
 const LIGAS = [
@@ -114,7 +115,7 @@ function registrarRutas(app) {
   app.get('/api/indicadores/historial', async (req, res) => {
     try {
       const clave = String(req.query.clave || '');
-      if (!PERMITIDAS.has(clave)) return res.status(400).json({ ok: false, error: 'Indicador inválido' });
+      if (!claveHistorialValida(clave)) return res.status(400).json({ ok: false, error: 'Indicador inválido' });
       const dias = Math.max(7, Math.min(1825, Number.parseInt(req.query.dias || '365', 10) || 365));
       const desde = new Date(Date.now() - dias * 864e5).toISOString();
       const [hist, act] = await Promise.all([
@@ -133,10 +134,30 @@ function registrarRutas(app) {
         nota: clave === 'petroleo_wti' ? 'Serie diaria pública de FRED (Federal Reserve Bank of St. Louis) más los registros de EcuaNews.' : 'Registros guardados por EcuaNews en cada verificación; el histórico se acumula desde que se activó la migración.' });
     } catch (e) { console.error('Historial indicador:', e.message || e); res.status(500).json({ ok: false, error: 'No se pudo consultar el histórico' }); }
   });
+  // Criptomonedas, metales y acciones. Si los datos están vencidos se refrescan en segundo plano
+  // (el servidor gratuito se duerme y los cron pueden no haber corrido).
+  app.get('/api/mercados', async (req, res) => {
+    const leer = async () => {
+      let r = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,orden,categoria,variacion,actualizado_en').or('clave.like.cripto_*,clave.like.metal_*,clave.like.accion_*').order('orden', { ascending: true });
+      if (r.error && /categoria|variacion|column|schema cache/i.test(r.error.message || '')) r = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,orden,actualizado_en').or('clave.like.cripto_*,clave.like.metal_*,clave.like.accion_*').order('orden', { ascending: true });
+      return r;
+    };
+    try {
+      let { data, error } = await leer();
+      if (error) return res.status(200).json({ ok: true, cripto: [], metales: [], acciones: [], aviso: 'No se pudo leer la tabla indicadores. Revisa supabase_mercados_tasas.sql y SUPABASE_SERVICE_KEY.', codigo: error.code || null });
+      let actualizando = false;
+      if (!(data || []).length) {            // primera vez: esperar una carga inicial (máx. ~20 s)
+        try { await Promise.race([require('./mercados').actualizarMercados(), new Promise(r => setTimeout(r, 20000))]); ({ data } = await leer()); } catch (e) { /* se informa abajo */ }
+      } else actualizando = refrescarSiVencido(data);
+      const f = x => ({ ...enriquecerFrescura(x), variacion: x.variacion === undefined || x.variacion === null ? null : Number(x.variacion) });
+      const por = p => (data || []).filter(x => x.clave.startsWith(p)).map(f);
+      res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=40').json({ ok: true, cripto: por('cripto_'), metales: por('metal_'), acciones: por('accion_'), actualizando, consultado_en: new Date().toISOString() });
+    } catch (e) { console.error('Mercados:', e.message || e); res.status(200).json({ ok: true, cripto: [], metales: [], acciones: [], aviso: 'No se pudo consultar los mercados en este momento.' }); }
+  });
   app.get('/api/indicadores', async (req, res) => {
     const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,actualizado_en').order('orden', { ascending: true });
     if (error) return res.status(200).json({ ok: true, indicadores: [], aviso: 'No se pudo leer la tabla indicadores. Ejecuta supabase_indicadores.sql y revisa los permisos de lectura pública.', codigo: error.code || null });
-    const indicadores = (data || []).map(x => enriquecerFrescura(x));
+    const indicadores = (data || []).filter(x => !esClaveMercado(x.clave)).map(x => enriquecerFrescura(x));
     res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120').json({ ok: true, indicadores, total: indicadores.length, consultado_en: new Date().toISOString() });
   });
 }

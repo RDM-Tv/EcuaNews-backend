@@ -23,6 +23,8 @@ const INTERVAL = 15; // cada 15 minutos, fijo
 
 const { supabase } = require('./db');
 const { actualizarIndicadores } = require('./indicadores');
+const { actualizarMercados } = require('./mercados');
+const { registrarRutas: registrarTasas } = require('./tasas');
 const { agruparCoberturas } = require('./coberturas');
 const { verificarGrupo } = require('./verificacion');
 
@@ -239,7 +241,8 @@ app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req,
   res.json({ ok: true, message: 'Fetch iniciado' });
 });
 
-registrarServicios(app);   // /api/deportes y /api/indicadores
+registrarServicios(app);   // /api/deportes, /api/indicadores y /api/mercados
+registrarTasas(app);       // /api/tasas (hipotecario, ahorro, plazo fijo) y su edición en el panel
 registrarSismos(app);      // /api/sismos (USGS + EMSC + GEOFON)
 registrarEmergencias(app); // /api/emergencias (avisos de IG-EPN, INAMHI, SGR e INOCAR)
 registrarSeo(app);
@@ -272,7 +275,12 @@ app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ruta no 
 cron.schedule('15 6 * * *', () => {
   console.log('📈 Revisión diaria de indicadores económicos');
   actualizarIndicadores().catch(e => console.error('Indicadores:', e.message));
+  actualizarMercados({ historial: true }).catch(e => console.error('Mercados (diario):', e.message));   // un punto diario para los gráficos históricos
 }, { timezone: 'America/Guayaquil' });
+
+// Mercados en vivo: criptomonedas y metales cada 10 min; acciones cada 15 min en horario bursátil (lun–vie, 8:00–17:00 Ecuador).
+cron.schedule('*/10 * * * *', () => actualizarMercados({ grupos: ['cripto', 'metales'] }).catch(e => console.error('Mercados:', e.message)), { timezone: 'America/Guayaquil' });
+cron.schedule('*/15 8-17 * * 1-5', () => actualizarMercados({ grupos: ['acciones'] }).catch(e => console.error('Acciones:', e.message)), { timezone: 'America/Guayaquil' });
 
 // CRON cada 15 minutos
 cron.schedule(`*/${INTERVAL} * * * *`, () => {
@@ -286,6 +294,7 @@ app.listen(PORT, () => {
   fetchAll().catch(console.error);
   // Primera carga de indicadores al iniciar; no esperar hasta el siguiente cron de las 06:15.
   setTimeout(() => actualizarIndicadores().then(r => console.log('📈 Carga inicial de indicadores:', r.actualizados || 0, 'actualizados')).catch(e => console.error('Indicadores iniciales:', e.message)), 30 * 1000);
+  setTimeout(() => actualizarMercados().catch(e => console.error('Mercados iniciales:', e.message)), 45 * 1000);
   setTimeout(() => reclasificarTodo().catch(console.error), 20 * 60 * 1000);   // 20 min después de arrancar, cuando ya terminó la primera recopilación   // corrige lo ya guardado (una vez por arranque)
 });
 

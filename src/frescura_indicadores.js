@@ -12,14 +12,22 @@ const UMBRALES_HORAS = Object.freeze({
   sbu: 24 * 400,
 });
 
+// Mercados en vivo: se refrescan cada pocos minutos; el margen cubre fines de semana y reposo del servidor gratuito.
+const UMBRALES_PREFIJO = Object.freeze({ cripto_: 3, metal_: 6, accion_: 72 });
+function limiteHoras(clave) {
+  if (UMBRALES_HORAS[clave]) return UMBRALES_HORAS[clave];
+  const p = Object.keys(UMBRALES_PREFIJO).find(k => String(clave || '').startsWith(k));
+  return p ? UMBRALES_PREFIJO[p] : 24 * 60;
+}
+
 function enriquecerFrescura(indicador, ahora = Date.now()) {
   const ts = indicador?.actualizado_en ? Date.parse(indicador.actualizado_en) : NaN;
   const edad_horas = Number.isFinite(ts) ? Math.max(0, (ahora - ts) / 3600000) : null;
-  const limite = UMBRALES_HORAS[indicador?.clave] || 24 * 60;
+  const limite = limiteHoras(indicador?.clave);
   const estado_frescura = !indicador?.valor || edad_horas === null
     ? 'sin_dato'
     : edad_horas > limite ? 'desactualizado' : 'vigente';
   return { ...indicador, edad_horas: edad_horas === null ? null : Math.round(edad_horas), estado_frescura };
 }
 
-module.exports = { UMBRALES_HORAS, enriquecerFrescura };
+module.exports = { UMBRALES_HORAS, UMBRALES_PREFIJO, limiteHoras, enriquecerFrescura };

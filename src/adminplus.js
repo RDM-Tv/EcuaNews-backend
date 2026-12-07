@@ -5,6 +5,7 @@ const { CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = r
 const { cityLabel, normalize } = require('./classifier');
 const { getEstado } = require('./fetcher');
 const { actualizarIndicadores } = require('./indicadores');
+const { actualizarMercados, esClaveMercado } = require('./mercados');
 
 const COLS = 'id,titulo,resumen,url,img_url,fuente_id,fuente_nombre,ciudad,ciudad_label,categoria,tipo,publicado_en';
 
@@ -92,7 +93,12 @@ function registrarRutas(app) {
   app.get('/api/admin/indicadores', auth('indicadores'), async (req, res) => {
     const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,orden,actualizado_en').order('orden', { ascending: true });
     if (error) return res.json({ ok: true, indicadores: [], aviso: 'La tabla de indicadores aún no existe. Ejecuta supabase_seguridad.sql.' });
-    res.json({ ok: true, indicadores: data || [] });
+    res.json({ ok: true, indicadores: (data || []).filter(x => !esClaveMercado(x.clave)) });
+  });
+  // Mercados (cripto, metales, acciones): actualización manual bajo demanda.
+  app.post('/api/admin/mercados/actualizar', auth('indicadores'), async (req, res) => {
+    const r = await actualizarMercados({ historial: true });
+    res.status(r.ok ? 200 : 503).json(r);
   });
   app.put('/api/admin/indicadores/:clave', auth('indicadores'), async (req, res) => {
     const clave = String(req.params.clave || '');

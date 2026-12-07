@@ -4,6 +4,8 @@
 const axios = require('axios');
 
 const PERMITIDAS = new Set(['riesgo_pais', 'gasolina_extra', 'gasolina_ecopais', 'gasolina_super', 'diesel', 'sbu', 'canasta_basica', 'petroleo_wti', 'inflacion']);
+const CLAVE_MERCADO = /^(cripto_[1-3]|metal_[a-z]{3,10}|accion_[a-z]{1,5})$/;
+const claveHistorialValida = clave => PERMITIDAS.has(clave) || CLAVE_MERCADO.test(String(clave || ''));
 const FRED_CSV = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=DCOILWTICO';
 
 // CSV de FRED → [{ valor, unidad, fuente, registrado_en }] (ignora "." = día sin cotización)
@@ -48,4 +50,4 @@ function construirSerie({ filas = [], externos = [], actual = null }) {
   return [...porDia.values()].sort((a, b) => a.t - b.t).map(x => x.p);
 }
 
-module.exports = { PERMITIDAS, parseFred, seriePublicaWti, construirSerie };
+module.exports = { PERMITIDAS, parseFred, seriePublicaWti, construirSerie, claveHistorialValida };
