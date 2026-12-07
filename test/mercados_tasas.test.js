@@ -122,3 +122,18 @@ test('tasas: antigüedad del dato (vigente hasta 50 días)', () => {
   assert.equal(t.estadoFrescura('2026-09-01', ahora).estado_frescura, 'desactualizado');
   assert.equal(t.estadoFrescura('no-fecha', ahora).estado_frescura, 'sin_dato');
 });
+
+test('Kraken: respaldo de criptomonedas con variación del día', () => {
+  const r = m.extraerKraken({ error: [], result: { XXBTZUSD: { c: ['97000.0', '1'], o: '96000.0' }, XETHZUSD: { c: ['3600', '1'], o: '3650' }, XXRPZUSD: { c: ['2.1', '1'], o: '2.0' } } });
+  assert.deepEqual(r.map(x => x.sym), ['BTC', 'ETH', 'XRP']);
+  assert.equal(r[0].variacion, 1.04);
+  assert.deepEqual(m.extraerKraken({ result: {} }), []);
+});
+
+test('Nasdaq y Finnhub: extraen precio y variación o devuelven null', () => {
+  const n = m.extraerNasdaq({ data: { primaryData: { lastSalePrice: '$1,138.81', percentageChange: '-7.81%' } } });
+  assert.equal(n.precio, 1138.81); assert.equal(n.variacion, -7.81);
+  assert.equal(m.extraerNasdaq({ data: null }), null);
+  assert.equal(m.extraerFinnhub({ c: 110, pc: 100, t: 1796000000 }).variacion, 10);
+  assert.equal(m.extraerFinnhub({ c: 0 }), null);
+});
