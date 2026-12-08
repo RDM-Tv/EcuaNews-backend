@@ -71,6 +71,12 @@ function registrarRutas(app) {
     res.json({ ok: true, id: data && data[0] ? data[0].id : null });
   });
 
+  // Panel: actualizar ahora los promedios oficiales del BCE
+  app.post('/api/admin/tasas/actualizar-bce', auth('indicadores'), async (req, res) => {
+    const r = await require('./tasas_bce').actualizarTasasBce();
+    res.status(r.ok ? 200 : 502).json(r);
+  });
+
   app.delete('/api/admin/tasas/:id', auth('indicadores'), async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ ok: false, error: 'Identificador inválido' });
