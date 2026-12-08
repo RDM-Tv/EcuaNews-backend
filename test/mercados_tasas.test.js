@@ -137,3 +137,42 @@ test('Nasdaq y Finnhub: extraen precio y variación o devuelven null', () => {
   assert.equal(m.extraerFinnhub({ c: 110, pc: 100, t: 1796000000 }).variacion, 10);
   assert.equal(m.extraerFinnhub({ c: 0 }), null);
 });
+
+// ── BCE: lectura de la página oficial de tasas ──
+const bce = require('../src/tasas_bce');
+const celda = (...c) => '<tr>' + c.map(x => `<td class="x1">${x}</td>`).join('') + '</tr>';
+const HTML_BCE = `<html><body><table>
+${celda('TASAS DE INTERÉS ACTIVAS EFECTIVAS MÁXIMAS')}${celda('Diciembre 2026')}
+${celda('Productivo Corporativo', '', '', '7,57')}${celda('Vivienda de Interés Público', '', '', '4,99')}${celda('Vivienda de Interés Social', '', '', '4,99')}${celda('Inmobiliario<sup>3</sup>', '', '', '9,16')}${celda('Microcrédito Minorista', '', '', '28,23')}
+</table><p>TASAS DE INTERÉS ACTIVAS EFECTIVAS REFERENCIALES</p><table>${celda('Diciembre 2026')}
+${celda('1. TASAS DE INTERÉS ACTIVAS EFECTIVAS REFERENCIALES VIGENTES')}
+${celda('Productivo Corporativo', '', '', '6,94')}${celda('Vivienda de Interés Público', '', '', '4,99')}${celda('Vivienda de Interés Social', '', '', '4,99')}${celda('Inmobiliario', '', '', '8,37')}
+${celda('2. TASAS DE INTERÉS PASIVAS EFECTIVAS PROMEDIO POR INSTRUMENTO')}
+${celda('Depósitos a plazo*', '4,91', 'Depósitos de Ahorro', '1,62')}${celda('Depósitos monetarios', '0,99')}
+${celda('3. TASAS DE INTERÉS PASIVAS EFECTIVAS REFERENCIALES POR PLAZO')}
+${celda('Plazo 30-60', '4,02', 'Plazo 121-180', '4,27')}${celda('Plazo 61-90', '4,31', 'Plazo 181-360', '4,99')}${celda('Plazo 91-120', '4,38', 'Plazo 361 y más', '6,17')}
+${celda('4. OTRAS TASAS REFERENCIALES')}${celda('Tasa Pasiva Referencial', '4,91', 'Tasa Legal', '6,94')}
+</table></body></html>`;
+
+test('BCE: lee mes, máximas, referenciales y pasivas de la página oficial', () => {
+  const p = bce.parsearBce(HTML_BCE);
+  assert.equal(p.error, undefined);
+  assert.equal(p.mes, 12); assert.equal(p.anio, 2026);
+  assert.deepEqual(p.max, { vip: 4.99, vis: 4.99, inmobiliario: 9.16 });
+  assert.deepEqual(p.ref, { vip: 4.99, vis: 4.99, inmobiliario: 8.37 });
+  assert.equal(p.pas.plazo, 4.91); assert.equal(p.pas.ahorro, 1.62);
+  assert.equal(p.plazo['361-mas'], 6.17); assert.equal(p.plazo['30-60'], 4.02);
+});
+
+test('BCE: genera 11 filas con las mismas claves del SQL inicial', () => {
+  const f = bce.filasBce(bce.parsearBce(HTML_BCE));
+  assert.equal(f.length, 11);
+  const inm = f.find(x => x.producto === 'Inmobiliario (referencial / máxima)');
+  assert.equal(inm.tasa, 8.37); assert.equal(inm.tasa_max, 9.16); assert.equal(inm.fecha_dato, '2026-12-01');
+  assert.ok(f.every(x => x.entidad === 'Sistema financiero (BCE)' && x.plazo !== undefined));
+});
+
+test('BCE: si el formato cambia no escribe datos parciales', () => {
+  assert.ok(bce.parsearBce(HTML_BCE.replace('Inmobiliario', 'Otro')).error);
+  assert.equal(bce.parsearBce('<html>mantenimiento</html>'), null);
+});
