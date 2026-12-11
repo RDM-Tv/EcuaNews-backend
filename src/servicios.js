@@ -8,6 +8,7 @@ const { has } = require('./classifier');
 const { enriquecerFrescura } = require('./frescura_indicadores');
 const { PERMITIDAS, claveHistorialValida, seriePublicaWti, construirSerie } = require('./historial');
 const { refrescarSiVencido, esClaveMercado, fallosRecientes } = require('./mercados');
+const { serieExterna, fuenteDe } = require('./historial_externo');
 
 // Ligas principales (se consultan una por una) · [slug de ESPN, nombre]
 const LIGAS = [
@@ -127,11 +128,11 @@ function registrarRutas(app) {
         if (/does not exist|schema cache/i.test(hist.error.message || '')) aviso = 'Falta ejecutar supabase_tercera_entrega.sql para guardar el histórico propio.';
         else throw hist.error;
       }
-      const externos = clave === 'petroleo_wti' ? await seriePublicaWti(dias) : [];
+      const externos = await serieExterna(clave, { dias, etiqueta: act.data?.etiqueta || '', unidad: act.data?.unidad || '' });
       const puntos = construirSerie({ filas: hist.data || [], externos, actual: act.data || null });
       res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
       res.json({ ok: true, clave, dias, etiqueta: act.data?.etiqueta || clave, unidad: act.data?.unidad || puntos.at(-1)?.unidad || '', puntos, aviso,
-        nota: clave === 'petroleo_wti' ? 'Serie diaria pública de FRED (Federal Reserve Bank of St. Louis) más los registros de EcuaNews.' : 'Registros guardados por EcuaNews en cada verificación; el histórico se acumula desde que se activó la migración.' });
+        nota: externos.length ? ({ FRED: 'Serie diaria pública de FRED (Federal Reserve Bank of St. Louis)', 'Ministerio del Trabajo': 'Valores oficiales del Ministerio del Trabajo, vigentes cada 1 de enero' }[fuenteDe(externos)] || `Serie histórica pública de ${fuenteDe(externos)}`) + ' más los registros de EcuaNews.' : 'Registros guardados por EcuaNews en cada verificación; el histórico se acumula desde que se activó la migración.' });
     } catch (e) { console.error('Historial indicador:', e.message || e); res.status(500).json({ ok: false, error: 'No se pudo consultar el histórico' }); }
   });
   // Criptomonedas, metales y acciones. Si los datos están vencidos se refrescan en segundo plano
