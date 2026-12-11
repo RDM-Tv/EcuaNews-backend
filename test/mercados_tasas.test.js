@@ -176,3 +176,28 @@ test('BCE: si el formato cambia no escribe datos parciales', () => {
   assert.ok(bce.parsearBce(HTML_BCE.replace('Inmobiliario', 'Otro')).error);
   assert.equal(bce.parsearBce('<html>mantenimiento</html>'), null);
 });
+
+// ── Histórico público externo ──
+const he = require('../src/historial_externo');
+test('histórico: Stooq, Yahoo, CoinGecko y Kraken se leen y descartan valores inválidos', () => {
+  const st = he.parseStooqHist('Date,Open,High,Low,Close,Volume\n2026-12-01,1,2,0.5,4200.5,0\n2026-12-02,1,2,0.5,0,0\nbasura', 'USD/onza');
+  assert.equal(st.length, 1); assert.equal(st[0].valor, 4200.5);
+  const y = he.parseYahooHist({ chart: { result: [{ timestamp: [1796000000, 1796086400, 1796172800], indicators: { quote: [{ close: [100, null, 102.5] }] } }] } }, 'USD');
+  assert.deepEqual(y.map(p => p.valor), [100, 102.5]);
+  assert.equal(he.parseCoinGeckoHist({ prices: [[1796000000000, 97000], [1796086400000, 'x']] }, 'USD').length, 1);
+  const k = he.parseKrakenHist({ error: [], result: { XXBTZUSD: [[1796000000, '1', '2', '0', '96000.5', '9', '1', 3]], last: 1 } }, 'USD');
+  assert.equal(k[0].valor, 96000.5);
+  assert.deepEqual(he.parseYahooHist(null, 'USD'), []);
+});
+test('histórico: SBU oficial y símbolo de cripto desde la etiqueta', () => {
+  const s = he.serieSbu();
+  assert.equal(s.length, 10); assert.equal(s[0].valor, 366); assert.equal(s.at(-1).valor, 470);
+  assert.equal(he.simboloDe('Bitcoin (BTC)'), 'BTC');
+  assert.equal(he.simboloDe('Oro'), null);
+});
+test('histórico: la serie externa se fusiona con lo registrado por EcuaNews sin duplicar días', () => {
+  const { construirSerie } = require('../src/historial');
+  const ext = he.serieSbu().slice(-2);
+  const r = construirSerie({ filas: [{ valor: 482, unidad: 'USD/mes', fuente: 'Ministerio', registrado_en: '2026-01-03T10:00:00Z' }], externos: ext, actual: { valor: '482', unidad: 'USD/mes', actualizado_en: '2026-01-03T10:00:00Z' } });
+  assert.equal(r.length, 3); assert.equal(r.at(-1).valor, 482);
+});
