@@ -6,6 +6,7 @@ const { cityLabel, normalize } = require('./classifier');
 const { getEstado } = require('./fetcher');
 const { actualizarIndicadores } = require('./indicadores');
 const { actualizarMercados, esClaveMercado } = require('./mercados');
+const { resumirFuentes } = require('./monitor');
 
 const COLS = 'id,titulo,resumen,url,img_url,fuente_id,fuente_nombre,ciudad,ciudad_label,categoria,tipo,publicado_en';
 
@@ -134,9 +135,11 @@ function registrarRutas(app) {
     const cuenta = async (tabla, f) => { try { let q = supabase.from(tabla).select('*', { count: 'exact', head: true }); if (f) q = f(q); const r = await q; return r.error ? null : r.count; } catch (e) { return null; } };
     const hace24 = new Date(Date.now() - 864e5).toISOString();
     const [total, ult24, rep, subs] = await Promise.all([cuenta('noticias'), cuenta('noticias', q => q.gte('publicado_en', hace24)), cuenta('reportes', q => q.eq('estado', 'pendiente')), cuenta('push_subs')]);
-    const fuentes = (getEstado() || []);
-    res.json({ ok: true, version: '3.3.1', uptime_s: Math.floor(process.uptime()), escritura: diagnostico, noticias_total: total, noticias_24h: ult24, reportes_pendientes: rep, suscriptores_push: subs,
-      fuentes_total: fuentes.length, fuentes_con_falla: fuentes.filter(f => f.ok === false || f.fails > 0).length, node: process.version });
+    const monitor = resumirFuentes(getEstado() || []);
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, version: '3.3.3', uptime_s: Math.floor(process.uptime()), escritura: diagnostico, noticias_total: total, noticias_24h: ult24, reportes_pendientes: rep, suscriptores_push: subs,
+      fuentes_total: monitor.total, fuentes_con_falla: monitor.conteo.fallando + monitor.conteo.degradadas + monitor.conteo.desactualizadas,
+      fuentes_monitor: monitor, node: process.version });
   });
 
   app.get('/api/admin/seguridad', auth('seguridad'), async (req, res) => {

@@ -1,8 +1,8 @@
 // ─── CONEXIÓN ÚNICA A SUPABASE ──────────────────────────────────────────────
 // El servidor ESCRIBE noticias, suscripciones y reportes. Para eso debe usar la clave secreta "service_role"
 // (variable SUPABASE_SERVICE_KEY en Render), NO la clave pública "anon" (que cualquiera puede ver en /api/config).
-// Si SUPABASE_SERVICE_KEY falta o es la equivocada, se usa la anon como antes y se avisa en el registro,
-// así el sitio sigue funcionando mientras lo corriges.
+// Si SUPABASE_SERVICE_KEY falta o es inválida, se usa la clave pública solo para lecturas
+// sujetas a RLS. Las escrituras privilegiadas no funcionarán hasta configurar service_role.
 const { createClient } = require('@supabase/supabase-js');
 
 function rolDe(k) {

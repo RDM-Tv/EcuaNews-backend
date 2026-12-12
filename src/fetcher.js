@@ -226,10 +226,11 @@ function getEstado() {
   }));
 }
 
+// La retención editorial no debe borrar noticias automáticamente.
+// El archivo histórico se conserva en Supabase; cualquier política de archivo
+// o purga debe ejecutarse mediante una migración revisada y una copia de seguridad.
 async function cleanOldNews() {
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const { count } = await supabase.from('noticias').delete().lt('publicado_en', sevenDaysAgo);
-  if (count) console.log(`🗑️  Limpieza: ${count} noticias antiguas eliminadas`);
+  return { eliminadas: 0, modo: 'retencion_historica_no_destructiva' };
 }
 
 let EN_CURSO = false;
@@ -288,4 +289,4 @@ if (require.main === module) {
   fetchAll().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk };
+module.exports = { extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk, cleanOldNews };

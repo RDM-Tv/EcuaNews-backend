@@ -16,12 +16,14 @@ const { SOLO_ALERTAS } = require('./feeds.config');
 const { registrarRutas: registrarSeo } = require('./seo');
 const { registrarRutas: registrarAdminPlus } = require('./adminplus');
 const { limitador, tokenAdminValido, CATEGORIAS, CIUDADES, limpiarBusqueda, entero, idFuente, idNoticia } = require('./seguridad');
+const { validarRangoArchivo } = require('./archivo');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const INTERVAL = 15; // cada 15 minutos, fijo
+const VERSION = require('../package.json').version;
 
-const { supabase } = require('./db');
+const { supabase, usaServicio, diagnostico } = require('./db');
 const { actualizarIndicadores } = require('./indicadores');
 const { actualizarMercados } = require('./mercados');
 const { registrarRutas: registrarTasas } = require('./tasas');
@@ -85,6 +87,7 @@ async function pagina_ciudad(ciudad, categoria, offset, limit, f) {
 }
 
 app.get('/api/noticias', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
   try {
     const catIn = String(req.query.categoria || '');
     const categoria = catIn && catIn !== 'todas' ? (CATEGORIAS.has(catIn) ? catIn : null) : '';
@@ -145,7 +148,50 @@ app.get('/api/coberturas', async (req, res) => {
   } catch(e){res.status(500).json({ok:false,error:'Error interno'});}
 });
 
+// Archivo histórico: permite consultar noticias fuera de la ventana de actualidad (168 h).
+// Los filtros son opcionales; el rango predeterminado muestra los últimos 30 días.
+app.get('/api/archivo', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=90');
+  try {
+    const fechaEcuador = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    const hoy = fechaEcuador(new Date());
+    const hace30 = fechaEcuador(new Date(Date.now() - 30 * 86400000));
+    const rango = validarRangoArchivo(req.query.desde || hace30, req.query.hasta || hoy);
+    if (!rango.ok) return res.status(400).json({ ok: false, error: rango.error });
+
+    const catIn = String(req.query.categoria || '');
+    const categoria = catIn && catIn !== 'todas' ? (CATEGORIAS.has(catIn) ? catIn : null) : '';
+    if (categoria === null) return res.status(400).json({ ok: false, error: 'Categoría inválida' });
+    const ciudadIn = String(req.query.ciudad || '');
+    const ciudad = ciudadIn && ciudadIn !== 'todas' ? (CIUDADES.has(ciudadIn) ? ciudadIn : null) : '';
+    if (ciudad === null) return res.status(400).json({ ok: false, error: 'Ciudad inválida' });
+    if (req.query.fuente && !idFuente(req.query.fuente)) return res.status(400).json({ ok: false, error: 'Fuente inválida' });
+
+    const q = limpiarBusqueda(req.query.q);
+    const lim = entero(req.query.limit, 30, 1, 100);
+    const off = entero(req.query.offset, 0, 0, 50000);
+    let consulta = ORDEN(supabase.from('noticias').select(COLUMNAS_PUBLICAS, { count: 'exact' })
+      .not('url', 'ilike', '%news.google.com%'));
+    if (rango.desde) consulta = consulta.gte('publicado_en', rango.desde);
+    if (rango.hasta) consulta = consulta.lte('publicado_en', rango.hasta);
+    if (categoria) consulta = consulta.eq('categoria', categoria);
+    if (ciudad) consulta = consulta.eq('ciudad', ciudad);
+    if (req.query.fuente) consulta = consulta.eq('fuente_id', idFuente(req.query.fuente));
+    if (q) consulta = consulta.or(`titulo.ilike.%${q}%,resumen.ilike.%${q}%,fuente_nombre.ilike.%${q}%,ciudad_label.ilike.%${q}%`);
+    const { data, error, count } = await consulta.range(off, off + lim - 1);
+    if (error) {
+      console.error('Archivo histórico:', error.message);
+      return res.status(500).json({ ok: false, error: 'No se pudo consultar el archivo histórico' });
+    }
+    return res.json({ ok: true, total: count || 0, noticias: data || [], filtros: { desde: req.query.desde || hace30, hasta: req.query.hasta || hoy, ciudad: ciudad || 'todas', categoria: categoria || 'todas', fuente: req.query.fuente || '', q }, limit: lim, offset: off, actualizado: new Date().toISOString() });
+  } catch (err) {
+    console.error('Archivo histórico:', err.message);
+    return res.status(500).json({ ok: false, error: 'Error interno al consultar el archivo histórico' });
+  }
+});
+
 app.get('/api/noticias/:id', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
   const id = idNoticia(req.params.id);
   if (!id) return res.status(400).json({ ok: false, error: 'Identificador inválido' });
   const { data, error } = await supabase.from('noticias').select(COLUMNAS_PUBLICAS).eq('id', id).single();
@@ -185,6 +231,7 @@ app.get('/api/fuentes', async (req, res) => {
 // GET /api/rss  — feed RSS de EcuaNews (para auto-publicar en Facebook, etc.)
 // Ej: /api/rss?ciudad=manta   |   /api/rss?categoria=seguridad
 app.get('/api/rss', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
   try {
     const ciudad = CIUDADES.has(String(req.query.ciudad)) ? String(req.query.ciudad) : '';
     const categoria = CATEGORIAS.has(String(req.query.categoria)) ? String(req.query.categoria) : '';
@@ -226,20 +273,39 @@ app.get('/api/config', (req, res) => {
 
 // GET /api/health
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: '3.3.1', uptime: Math.floor(process.uptime()), escritura: require('./db').diagnostico });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ready: usaServicio, estado: usaServicio ? 'operativo' : 'degradado_solo_lectura', version: VERSION, uptime: Math.floor(process.uptime()), escritura: diagnostico });
+});
+
+// Liveness: confirma que el proceso responde. No depende de Supabase.
+app.get('/api/health/live', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(200).json({ ok: true, estado: 'vivo', version: VERSION, uptime: Math.floor(process.uptime()) });
+});
+
+// Readiness: verifica conectividad real con Supabase y la clave privilegiada de escritura.
+// Separa un proceso vivo de un backend listo para ingerir y persistir noticias.
+app.get('/api/health/ready', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  let base = { conectado: false, escritura_privilegiada: usaServicio, diagnostico: diagnostico };
+  try {
+    const consulta = await supabase.from('noticias').select('id', { head: true, count: 'exact' }).limit(1);
+    if (consulta.error) { console.warn('Health Supabase:', consulta.error.message); base.error = 'No se pudo consultar Supabase'; }
+    else base.conectado = true;
+  } catch (e) { console.warn('Health Supabase:', e.message); base.error = 'No se pudo conectar con Supabase'; }
+  const ready = base.conectado && base.escritura_privilegiada;
+  res.status(ready ? 200 : 503).json({ ok: ready, ready, estado: ready ? 'operativo' : 'degradado', version: VERSION, dependencias: { supabase: base } });
 });
 
 // POST /api/fetch — actualizar ahora.
 // Con la clave de administrador (cabecera x-admin-token) siempre; el público puede pedirlo como máximo
 // una vez cada 2 minutos en todo el servidor, y nunca si ya hay una recopilación en curso.
-let ultimoManual = 0;
 app.post('/api/fetch', limitador({ nombre: 'fetch', max: 6, ms: 600000 }), (req, res) => {
-  const admin = tokenAdminValido(req);
-  if (fetchEnCurso()) return res.json({ ok: true, message: 'Ya hay una actualización en curso' });
-  if (!admin && Date.now() - ultimoManual < 120000) return res.status(429).json({ ok: false, error: 'Se actualizó hace muy poco. Espera un par de minutos.' });
-  ultimoManual = Date.now();
-  fetchAll().catch(console.error);
-  res.json({ ok: true, message: 'Fetch iniciado' });
+  // La recopilación consume recursos y escribe en la base de datos: solo administradores.
+  if (!tokenAdminValido(req)) return res.status(401).json({ ok: false, error: 'Se requiere autorización administrativa.' });
+  if (fetchEnCurso()) return res.status(409).json({ ok: false, message: 'Ya hay una actualización en curso' });
+  fetchAll().catch(err => console.error('Actualización manual:', err));
+  res.status(202).json({ ok: true, message: 'Actualización iniciada' });
 });
 
 registrarServicios(app);   // /api/deportes, /api/indicadores y /api/mercados
