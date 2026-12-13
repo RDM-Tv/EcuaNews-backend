@@ -9,10 +9,10 @@ const { supabase } = require('./db');
 
 const PERMISOS = {
   superadmin: ['*'],
-  editor:     ['ping', 'resumen', 'contenido', 'fuentes', 'probar', 'noticias', 'clasificar', 'retirar', 'reportes', 'duplicados', 'indicadores', 'notificar'],
+  editor:     ['ping', 'resumen', 'contenido', 'fuentes', 'probar', 'noticias', 'clasificar', 'retirar', 'reportes', 'duplicados', 'indicadores', 'notificar', 'control'],
   moderador:  ['ping', 'noticias', 'retirar', 'reportes', 'duplicados'],
   comercial:  ['ping', 'resumen', 'audiencia', 'publicidad'],
-  analista:   ['ping', 'resumen', 'audiencia', 'contenido', 'fuentes', 'exportar', 'publicidad'],
+  analista:   ['ping', 'resumen', 'audiencia', 'contenido', 'fuentes', 'exportar', 'publicidad', 'control'],
 };
 const DESCRIPCION = {
   superadmin: 'Todo, incluida la seguridad y el sistema', editor: 'Noticias, clasificación, reportes, duplicados, indicadores y avisos',

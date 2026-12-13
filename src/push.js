@@ -9,6 +9,7 @@
 
 const webpush = require('web-push');
 const { limitador, endpointPushValido, b64url, CATEGORIAS, CIUDADES } = require('./seguridad');
+const { normalizarPrefs, coincide } = require('./alertas_config');
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || 'BLng9s1ZuhpVkUXWzg8_XlLzbZHE3_dSUTK36Q3MPUjvsSp8wnpTdk7G0Y2_H5StAlWaAHOBJyi2tmJ0lY96osM';
 const { supabase } = require('./db');
@@ -68,6 +69,7 @@ function evaluar(noticias, notificadas) {
 
 // ── Envío ────────────────────────────────────────────────────────────────────
 const notificadas = new Set();
+const avisadasPalabra = new Set();   // dispositivo|noticia ya avisada por palabra clave
 let primed = false;
 
 async function enviarA(sub, payload) {
@@ -109,12 +111,12 @@ async function enviarAlertasUrgentes() {
   const alertas = evaluar(noticias, notificadas).slice(0, MAX_ALERTAS_POR_CICLO);
   // Memoriza todo lo visto para no reevaluar; los grupos que aún no califican se reevalúan igual
   alertas.forEach(a => a.grupo.forEach(n => notificadas.add(n.id)));
-  if (!alertas.length) return;
 
-  let { data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades,categorias');
+  let { data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades,categorias,prefs');
+  if (e2 && /prefs/i.test(e2.message)) ({ data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades,categorias'));   // aún sin supabase_v45.sql
   if (e2 && /categorias/i.test(e2.message)) ({ data: subs, error: e2 } = await supabase.from('push_subs').select('endpoint,p256dh,auth,ciudades'));   // aún sin la columna de temas
   if (e2) { console.error('🔔 push_subs:', e2.message); return; }
-  if (!subs?.length) { console.log(`🔔 ${alertas.length} alertas, sin suscriptores`); return; }
+  if (!subs?.length) { if (alertas.length) console.log(`🔔 ${alertas.length} alertas, sin suscriptores`); return; }
 
   let enviadas = 0;
   for (const a of alertas) {
@@ -127,12 +129,29 @@ async function enviarAlertasUrgentes() {
     };
     const destino = subs.filter(s =>
       (!s.ciudades?.length || !n.ciudad || n.ciudad === 'nacional' || s.ciudades.includes(n.ciudad)) &&
-      (!s.categorias?.length || !n.categoria || n.categoria === 'general' || s.categorias.includes(n.categoria)));
+      (!s.categorias?.length || !n.categoria || n.categoria === 'general' || s.categorias.includes(n.categoria)) &&
+      (!s.prefs || !!coincide(s.prefs, n, a.medios)));   // v4.5: tipos, provincias, palabras clave y magnitud mínima elegidos por el lector
     const res = await Promise.all(destino.map(s => enviarA(s, payload)));
     enviadas += res.filter(Boolean).length;
     console.log(`🔔 Alerta (${a.motivo}): "${n.titulo.slice(0, 70)}" → ${destino.length} dispositivos`);
   }
-  console.log(`🔔 Push: ${enviadas} notificaciones enviadas`);
+
+  // Palabras clave propias: avisan aunque solo un medio publique la nota (máx. 2 por dispositivo y ciclo)
+  const conPalabras = subs.filter(s => s.prefs && s.prefs.palabras && s.prefs.palabras.length);
+  for (const s of conPalabras) {
+    let enviadasSub = 0;
+    for (const grupo of agrupar(noticias)) {
+      if (enviadasSub >= 2) break;
+      const rep = grupo[0], clave = s.endpoint.slice(-24) + '|' + rep.id;
+      if (avisadasPalabra.has(clave) || grupo.some(n => avisadasPalabra.has(s.endpoint.slice(-24) + '|' + n.id))) continue;
+      const c = coincide({ palabras: s.prefs.palabras, provincias: s.prefs.provincias }, rep, grupo.length);
+      if (!c || c.motivo !== 'palabra clave') continue;
+      grupo.forEach(n => avisadasPalabra.add(s.endpoint.slice(-24) + '|' + n.id));
+      if (await enviarA(s, { title: '🔔 Tu seguimiento — ' + (rep.ciudad_label || 'Ecuador'), body: rep.titulo, url: rep.url, tag: 'seg-' + rep.id })) { enviadas++; enviadasSub++; }
+    }
+  }
+  if (avisadasPalabra.size > 5000) avisadasPalabra.clear();
+  if (enviadas) console.log(`🔔 Push: ${enviadas} notificaciones enviadas`);
 }
 
 // Aviso manual desde el panel administrativo
@@ -154,7 +173,7 @@ function registrarRutas(app) {
 
   app.post('/api/push/subscribe', limSub, async (req, res) => {
     try {
-      const { subscription, ciudades, categorias } = req.body || {};
+      const { subscription, ciudades, categorias, prefs } = req.body || {};
       const k = subscription?.keys || {};
       if (!endpointPushValido(subscription?.endpoint) || !b64url(k.p256dh, 200) || !b64url(k.auth, 100))
         return res.status(400).json({ ok: false, error: 'Suscripción inválida' });
@@ -163,7 +182,19 @@ function registrarRutas(app) {
       const fila = { endpoint: subscription.endpoint, p256dh: k.p256dh, auth: k.auth, ciudades: lista };
       let { error } = await supabase.from('push_subs').upsert({ ...fila, categorias: temas }, { onConflict: 'endpoint' });
       if (error && /categorias/i.test(error.message)) ({ error } = await supabase.from('push_subs').upsert(fila, { onConflict: 'endpoint' }));   // columna de temas aún no creada
+      if (!error && prefs) { const r = await supabase.from('push_subs').update({ prefs: normalizarPrefs(prefs) }).eq('endpoint', subscription.endpoint); if (r.error && !/prefs/i.test(r.error.message)) console.error('🔔 prefs:', r.error.message); }   // columna prefs: ver supabase_v45.sql
       if (error) return res.status(500).json({ ok: false, error: 'No se pudo guardar la suscripción' });
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ ok: false, error: 'Error interno' }); }
+  });
+
+  // Cambiar las preferencias de un dispositivo ya suscrito (tipos, provincias, palabras clave, magnitud mínima)
+  app.post('/api/push/prefs', limSub, async (req, res) => {
+    try {
+      const { endpoint, prefs } = req.body || {};
+      if (!endpointPushValido(endpoint)) return res.status(400).json({ ok: false, error: 'Suscripción inválida' });
+      const { error } = await supabase.from('push_subs').update({ prefs: normalizarPrefs(prefs) }).eq('endpoint', endpoint);
+      if (error) return res.status(/prefs/i.test(error.message) ? 501 : 500).json({ ok: false, error: /prefs/i.test(error.message) ? 'Falta ejecutar supabase_v45.sql (columna prefs)' : 'No se pudo guardar' });
       res.json({ ok: true });
     } catch (e) { res.status(500).json({ ok: false, error: 'Error interno' }); }
   });

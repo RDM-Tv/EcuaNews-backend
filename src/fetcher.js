@@ -17,6 +17,17 @@ const { Indice, eliminarDuplicados } = require('./dedup');
 const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verificar');
 
 const { supabase } = require('./db');
+const { esGenerador, hostDe: hostProveedor, evaluarCircuitos, debeOmitir } = require('./proveedores');
+const bitacora = require('./bitacora');
+const { construirDiagnostico } = require('./diagnostico');
+const VERSION = require('../package.json').version;
+
+// Edad máxima de una nota al guardarla. Antes era 7 días fijos (y "se borraría en la limpieza"): desde la 4.5 nada se borra solo,
+// así que el límite solo evita traer notas viejísimas de portadas mal fechadas. Configurable con MAX_EDAD_INGESTA_DIAS (por defecto 30).
+const EDAD_MAX_DIAS = Math.min(3650, Math.max(1, Number(process.env.MAX_EDAD_INGESTA_DIAS) || 30));
+const EDAD_MAX_MS = EDAD_MAX_DIAS * 24 * 3600 * 1000;
+let CIRCUITOS = new Map();     // proveedor externo (politepaul…) → { abierto, desde }
+let INTENTOS_PROV = [];        // respuestas de proveedores externos durante el ciclo actual
 
 function extractImage(item) {
   if (item.htmlImage) return item.htmlImage;
@@ -112,6 +123,7 @@ async function processFeed(feed) {
 
     let parsed = null, via = null, infoHtml = null;
     for (const t of intentos) {
+      if (t.via !== 'html' && debeOmitir(t.url, CIRCUITOS, CICLO)) { intentosFallidos.push(`${t.via}: omitido: proveedor externo caído (circuito abierto), se sondea cada ${8 * 15 / 60} h`); continue; }
       try {
         if (t.via === 'html') {
           const h = feed.html.tabla ? await traerTabla(feed, supabase, makeId) : await traerPorHtml(feed, supabase, makeId);
@@ -120,6 +132,7 @@ async function processFeed(feed) {
           continue;
         }
         const p = await fetchFeed(t.url);
+        if (esGenerador(t.url)) INTENTOS_PROV.push({ host: hostProveedor(t.url), ok: true });   // el proveedor respondió (aunque el feed esté vacío)
         let items = p.items || [];
         const total = items.length;
         if (t.via === 'bing') {
@@ -130,7 +143,8 @@ async function processFeed(feed) {
         if (items.length > 0) { parsed = { ...p, items }; via = t.via; break; }
         intentosFallidos.push(`${t.via}: sin noticias`);
       } catch (e) {
-        intentosFallidos.push(`${t.via}: ${String(e.message).split('\n')[0].slice(0, 110)}`);
+        if (t.via !== 'html' && esGenerador(t.url)) INTENTOS_PROV.push({ host: hostProveedor(t.url), ok: false });
+        intentosFallidos.push(`${t.via}: ${String(e.message).split('\n')[0].slice(0, 160)}`);
       }
     }
     if (!parsed) throw new Error(intentosFallidos.join(' | ') || 'sin fuentes disponibles');
@@ -171,7 +185,7 @@ async function processFeed(feed) {
       const pubDate = item.pubDate || item.isoDate;
       let ts = pubDate ? new Date(pubDate).getTime() : Date.now();
       if (!Number.isFinite(ts)) ts = Date.now();                       // fecha ilegible → ahora
-      if (Date.now() - ts > 7 * 24 * 3600 * 1000) { antiguas++; continue; }   // más de 7 días: se borraría en la limpieza
+      if (Date.now() - ts > EDAD_MAX_MS) { antiguas++; continue; }   // más antigua que el límite de ingesta (MAX_EDAD_INGESTA_DIAS)
       const imgUrl = urlSegura(extractImage(item)) ? urlSegura(extractImage(item)).replace(/^http:\/\//i, 'https://') : null;
 
       const ciudad = detectCity(titulo, resumen, destino.ciudad_base);
@@ -208,10 +222,12 @@ async function processFeed(feed) {
     result.ok = true;
     result.count = noticias.length;
     result.via = via;
-    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, duplicadas, filtradas, desalineadas, invalidas, soloAlertas: !!feed.soloAlertas, generado, generadorVivo: vivo, edadFeedH: edadFeedH == null ? null : Math.round(edadFeedH * 10) / 10, info: [advertencia, generado && edadFeedH != null && edadFeedH >= 6 ? (vivo ? `⏱ la página no ha publicado en ${Math.round(edadFeedH)} h (el generador del feed sí está al día)` : `⏱ lo más reciente del feed tiene ${Math.round(edadFeedH)} h (si la página publicó algo después, el generador del feed no lo ha refrescado)`) : null, infoHtml, invalidas ? `${invalidas} sin título o enlace válido (${muestra})` : null, filtradas ? `${filtradas} omitidas por no corresponder (filtro del feed)` : null, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de 7 días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
+    if ((prev.fails || 0) >= 3) bitacora.registrar('info', 'fuentes', `${feed.name} se recuperó tras ${prev.fails} fallos (vía ${via})`);
+    ESTADO.set(feed.id, { fails: 0, ok: true, via, count: noticias.length, leidas: items.length, antiguas, duplicadas, filtradas, desalineadas, invalidas, soloAlertas: !!feed.soloAlertas, generado, generadorVivo: vivo, edadFeedH: edadFeedH == null ? null : Math.round(edadFeedH * 10) / 10, info: [advertencia, generado && edadFeedH != null && edadFeedH >= 6 ? (vivo ? `⏱ la página no ha publicado en ${Math.round(edadFeedH)} h (el generador del feed sí está al día)` : `⏱ lo más reciente del feed tiene ${Math.round(edadFeedH)} h (si la página publicó algo después, el generador del feed no lo ha refrescado)`) : null, infoHtml, invalidas ? `${invalidas} sin título o enlace válido (${muestra})` : null, filtradas ? `${filtradas} omitidas por no corresponder (filtro del feed)` : null, desalineadas ? `${desalineadas} descartadas por enlazar al sitio de otro medio` : null, duplicadas ? `${duplicadas} omitidas por duplicadas` : null, antiguas ? `${antiguas} descartadas por tener más de ${EDAD_MAX_DIAS} días` : null].filter(Boolean).join(' · ') || null, error: null, ts: Date.now(), lastOk: Date.now(), detalle: intentosFallidos });
     console.log(`  ✅ ${feed.name}: ${noticias.length} noticias${via !== 'directo' ? ` (vía ${via})` : ''}`);
   } catch (err) {
     result.error = err.message;
+    if (!(prev.fails > 0)) bitacora.registrar('aviso', 'fuentes', `${feed.name} dejó de responder: ${String(err.message).slice(0, 160)}`);
     ESTADO.set(feed.id, { fails: (prev.fails || 0) + 1, ok: false, via: null, count: 0, error: err.message, ts: Date.now(), lastOk: prev.lastOk || null, detalle: intentosFallidos });
     console.error(`  ❌ ${feed.name}: ${err.message}`);
   }
@@ -225,6 +241,12 @@ function getEstado() {
     ...(ESTADO.get(f.id) || { ok: null, fails: 0, error: 'aún sin revisar' }),
   }));
 }
+
+// Diagnóstico completo (incluye fuentes pausadas e inactivas) para el panel y la exportación
+function getDiagnostico(ciclos = []) {
+  return construirDiagnostico({ feeds: FEEDS, estados: ESTADO, ciclos, circuitos: CIRCUITOS, version: VERSION });
+}
+const getCircuitos = () => [...CIRCUITOS].map(([host, c]) => ({ host, ...c }));
 
 // La retención editorial no debe borrar noticias automáticamente.
 // El archivo histórico se conserva en Supabase; cualquier política de archivo
@@ -260,6 +282,9 @@ async function fetchAllInterno() {
     const res = await Promise.allSettled(chunk.map(processFeed));
     rssResults.push(...res.map(r => r.value || r.reason));
   }
+  // Proveedores externos: si todos sus feeds fallan a la vez, se abre el circuito (se deja de insistir) y se cierra solo al recuperarse
+  { const ev = evaluarCircuitos(CIRCUITOS, INTENTOS_PROV); CIRCUITOS = ev.circuitos; INTENTOS_PROV = [];
+    for (const c of ev.cambios) bitacora.registrar(c.evento === 'abierto' ? 'alerta' : 'info', 'proveedores', c.evento === 'abierto' ? `${c.host}: ${c.fallo} fuentes fallan a la vez y ninguna responde; se pausa el sondeo (1 de cada 8 ciclos)` : `${c.host} volvió a responder; se reanuda la lectura normal`); }
   // Historial por fuente para las estadísticas (no se guarda lo que se omitió por reintento espaciado)
   registrarCiclo(rssResults.filter(r => r && r.feed && !r.skipped).map(r => ({ fuente_id: r.feed, nombre: r.name, ok: !!r.ok, via: r.via, items: r.count || 0, error: r.error ? String(r.error).slice(0, 300) : null }))).catch(() => {});
   if (CICLO % 96 === 1) limpiarAntiguos().catch(() => {});
@@ -289,4 +314,4 @@ if (require.main === module) {
   fetchAll().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, makeId, normalizarTitulo, rutaOk, cleanOldNews };
+module.exports = { extractImage, fetchAll, fetchEnCurso: () => EN_CURSO, getEstado, getDiagnostico, getCircuitos, EDAD_MAX_DIAS, makeId, normalizarTitulo, rutaOk, cleanOldNews };

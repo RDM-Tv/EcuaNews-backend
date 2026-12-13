@@ -4,7 +4,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const cron = require('node-cron');
-const { fetchAll, fetchEnCurso, getEstado } = require('./fetcher');
+const { fetchAll, fetchEnCurso, getEstado, getDiagnostico, getCircuitos } = require('./fetcher');
+const { registrarRutas: registrarV45, registrarRutasAdmin: registrarV45Admin } = require('./v45');
 const { registrarRutas } = require('./push');
 const { registrarRutas: registrarStats } = require('./stats');
 const { registrarRutas: registrarShare } = require('./share');
@@ -313,6 +314,8 @@ registrarTasas(app);       // /api/tasas (hipotecario, ahorro, plazo fijo) y su 
 registrarSismos(app);      // /api/sismos (USGS + EMSC + GEOFON)
 registrarEmergencias(app); // /api/emergencias (avisos de IG-EPN, INAMHI, SGR e INOCAR)
 registrarSeo(app);
+registrarV45(app);                         // 4.5: /api/en-vivo, /api/mapa/eventos, /api/movilidad, /api/servicios-publicos, /api/archivo/cronologia
+registrarV45Admin(app, { getDiagnostico, getCircuitos });   // 4.5: /api/admin/diagnostico (CSV/TXT/JSON) y /api/admin/control
 registrarAdminPlus(app);   // panel: noticias, reportes, duplicados, indicadores, avisos, sistema, seguridad         // robots.txt, sitemaps y páginas por ciudad/categoría
 
 // POST /api/reportar — los lectores avisan de duplicados, enlaces rotos o errores de clasificación

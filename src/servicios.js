@@ -68,20 +68,7 @@ async function partidos() {
 }
 
 // ── Noticias por provincia ──────────────────────────────────────────────────
-const PROVINCIAS = {
-  'Esmeraldas': ['esmeraldas', 'atacames', 'quininde', 'muisne'], 'Carchi': ['carchi', 'tulcan'],
-  'Sucumbíos': ['sucumbios', 'nueva loja', 'lago agrio'], 'Imbabura': ['imbabura', 'ibarra', 'otavalo', 'cotacachi'],
-  'Pichincha': ['pichincha', 'quito', 'cayambe'], 'Napo': ['napo'], 'Orellana': ['orellana', 'francisco de orellana'],
-  'Manabí': ['manabi', 'manta', 'portoviejo', 'montecristi', 'chone', 'jipijapa', 'bahia de caraquez', 'jaramijo'],
-  'Santo Domingo': ['santo domingo', 'tsachilas'], 'Cotopaxi': ['cotopaxi', 'latacunga'],
-  'Tungurahua': ['tungurahua', 'ambato', 'banos de agua santa'], 'Pastaza': ['pastaza', 'puyo'],
-  'Los Ríos': ['los rios', 'babahoyo', 'quevedo', 'vinces'], 'Bolívar': ['guaranda', 'provincia de bolivar'],
-  'Chimborazo': ['chimborazo', 'riobamba'], 'Morona Santiago': ['morona santiago', 'macas'],
-  'Santa Elena': ['santa elena', 'salinas', 'montanita'], 'Guayas': ['guayas', 'guayaquil', 'samborondon', 'daule'],
-  'Cañar': ['canar', 'azogues', 'biblian'], 'Azuay': ['azuay', 'cuenca', 'gualaceo'],
-  'El Oro': ['el oro', 'machala', 'huaquillas', 'santa rosa'], 'Loja': ['loja', 'catamayo', 'macara'],
-  'Zamora Chinchipe': ['zamora chinchipe', 'zamora'], 'Galápagos': ['galapagos', 'puerto ayora', 'puerto baquerizo'],
-};
+const { PROVINCIAS } = require('./geografia');   // lista compartida con el mapa de eventos (geografia.js)
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ.\s]/g, ' ').replace(/\s+/g, ' ').trim();
 let cacheProv = { t: 0, d: null };
 async function contarProvincias() {

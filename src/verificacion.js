@@ -45,6 +45,28 @@ function coincidencias(items) {
   return [...conteo].filter(([, c]) => c >= minimo).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w]) => w);
 }
 
+// ── Señales editoriales (v4.5): correcciones, información no confirmada y fuente original probable ──
+const RE_CORRIGE = /\b(se corrige|correcci[oó]n|rectific\w*|fe de erratas|aclaraci[oó]n|se aclara|desmiente|desmintieron)\b/i;
+const RE_ACTUALIZA = /\b(actualizaci[oó]n|se actualiza|actualiza la cifra|nueva cifra|cifra actualizada|eleva(n)? a|sube(n)? a|asciende(n)? a|aumenta(n)? a|ya son|suman)\b/i;
+const RE_CONDICIONAL = /\b(no confirmad\w*|sin confirmar|por confirmar|a[uú]n no se confirma|no se ha confirmado|presunt\w*|supuest\w*|seg[uú]n fuentes|trascendi[oó]|se investiga|en investigaci[oó]n|se desconoce|al parecer|habr[ií]an?|ser[ií]an?)\b/i;
+const texto = n => `${n.titulo || ''} ${String(n.resumen || '').slice(0, 260)}`;
+
+function senalesEditoriales(items = []) {
+  const cron = [...items].sort((a, b) => new Date(a.publicado_en) - new Date(b.publicado_en));
+  const ref = n => ({ medio: n.fuente_nombre || 'Medio', en: n.publicado_en, titulo: n.titulo, url: n.url });
+  const correcciones = cron.filter(n => RE_CORRIGE.test(texto(n))).map(n => ({ ...ref(n), tipo: 'correccion' }))
+    .concat(cron.filter(n => !RE_CORRIGE.test(texto(n)) && RE_ACTUALIZA.test(texto(n))).map(n => ({ ...ref(n), tipo: 'actualizacion' })))
+    .sort((a, b) => new Date(a.en) - new Date(b.en));
+  const noConfirmado = cron.filter(n => RE_CONDICIONAL.test(texto(n))).map(ref);
+  const oficiales = cron.filter(n => OFICIAL.test(n.fuente_nombre || ''));
+  const original = oficiales[0] || cron[0] || null;
+  const estado_confirmacion = oficiales.length ? 'fuente_institucional_publico' : noConfirmado.length ? 'lenguaje_condicional' : 'sin_fuente_institucional';
+  return {
+    correcciones, no_confirmado: noConfirmado, estado_confirmacion,
+    fuente_original_probable: original ? { ...ref(original), criterio: oficiales[0] ? 'primera publicación institucional' : 'primera publicación detectada' } : null,
+  };
+}
+
 function verificarGrupo(g, ahora = Date.now()) {
   const items = g.comparacion || [];
   const cron = [...items].sort((a, b) => new Date(a.publicado_en) - new Date(b.publicado_en));
@@ -62,8 +84,9 @@ function verificarGrupo(g, ahora = Date.now()) {
     discrepancias: disc,
     titulares_distintos: titulares,
     linea_tiempo: cron.map(n => ({ medio: n.fuente_nombre, en: n.publicado_en, titulo: n.titulo, url: n.url })),
+    ...senalesEditoriales(items),
     aviso: 'Describe lo publicado por los medios que EcuaNews monitorea. La primera publicación detectada no es necesariamente la fuente original, y varias notas parecidas no prueban que el hecho sea cierto.',
   };
 }
 
-module.exports = { verificarGrupo, numerosConUnidad, discrepancias, coincidencias };
+module.exports = { verificarGrupo, senalesEditoriales, numerosConUnidad, discrepancias, coincidencias };

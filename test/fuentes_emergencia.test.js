@@ -71,9 +71,10 @@ test('politepaul: si el feed es de InforManta no se publica como IG-EPN', () => 
   assert.equal(verificarFacebook(ig, { title: 'Feed', items: [] }, FEEDS).ok, null);   // sin pistas + estricto → no se publica
 });
 
+const urlDe = f => [f.url, ...(f.alt || [])];   // v4.5: las fuentes con sitio propio conservan el feed de politepaul como último alterno
 test('feeds de politepaul: nueve direcciones, sin repetir y cada una con su medio', () => {
   const esperadas = { igepn_x: 'Nf7rnxlIeE1u', andersonboscan: 'Pym9AQN1EOqv', ecuavisa_x: 'MCaSdyjSkxh8', teleamazonas_x: 'GwBmAqKhRy1Z', ecuadorinmediato: 'siOjozbuhXDl', lahistoria: 'ZnLwyWxtCWPj', laposta: 'nvGeo8S8uAUr', eldato: 'aHiq4EZnJSOO', expreso_x: 'SFjYYrM2B1s8' };
-  for (const [id, code] of Object.entries(esperadas)) assert.equal(FEEDS.find(f => f.id === id).url, `https://politepaul.com/fd/${code}.xml`, id);
+  for (const [id, code] of Object.entries(esperadas)) assert.ok(urlDe(FEEDS.find(f => f.id === id)).includes(`https://politepaul.com/fd/${code}.xml`), id);
   const urls = FEEDS.filter(f => f.url.includes('politepaul')).map(f => f.url);
   assert.equal(new Set(urls).size, urls.length);
   assert.equal(FEEDS.find(f => f.id === 'igepn_x').soloAlertas, true);
@@ -118,7 +119,7 @@ test('red: los fallos pasajeros se reintentan, los demás no', () => {
 
 test('feeds de politepaul de organismos: ocho direcciones y Presidencia solo como portal', () => {
   const esperadas = { inamhi_x: 'nZRPtDI93ekM', iess_x: 'Cj4ByjqApdfz', salud_msp_x: 'XarIMFm3Ijhf', policia_nacional: '6X5hq6h3EPzO', defensa_x: 'UOCHQK8Up4As', biess: '9AWjQGK3o5sL', ant: '0CF39k8nDJmh' };
-  for (const [id, code] of Object.entries(esperadas)) assert.equal(FEEDS.find(f => f.id === id).url, `https://politepaul.com/fd/${code}.xml`, id);
+  for (const [id, code] of Object.entries(esperadas)) assert.ok(urlDe(FEEDS.find(f => f.id === id)).includes(`https://politepaul.com/fd/${code}.xml`), id);
   for (const [id, base] of [['inamhi_x', 'inamhi'], ['iess_x', 'iess'], ['salud_msp_x', 'salud_msp'], ['defensa_x', 'defensa']]) { assert.equal(FEEDS.find(f => f.id === id).comparte, base); assert.ok(FEEDS.find(f => f.id === base)); }
   const pres = FEEDS.find(f => f.id === 'presidencia');
   assert.equal(pres.referencia, true);                        // x.com/Presidencia_Ec no es un feed: no se intenta leer
@@ -136,7 +137,7 @@ test('verificación de los feeds de organismos', () => {
   assert.ok(iess.verifica.test('https://x.com/iess_ecuador/status/1'));
   assert.ok(!iess.verifica.test('https://x.com/biess_ec/status/1'));
   const ant = FEEDS.find(f => f.id === 'ant');
-  assert.ok(ant.verifica.test('https://x.com/ant_ecuador/status/1'));
+  assert.ok(ant.bing && ant.html, 'ANT se lee por su sitio con respaldo Bing y portada');
   const v = verificarFacebook(FEEDS.find(f => f.id === 'biess'), { title: 'BIESS', items: [] }, FEEDS);
   assert.equal(v.ok, true);
 });

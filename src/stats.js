@@ -202,4 +202,10 @@ function registrarRutas(app, getEstadoFuentes) {
   });
 }
 
-module.exports = { registrarRutas, registrarCiclo, limpiarAntiguos, clasificarUA, hayEstadisticas: () => !!sa };
+// Historial de ciclos por fuente (para el diagnóstico exportable). Devuelve [] si las estadísticas no están activas.
+async function ciclosPorFuente(dias = 30) {
+  if (!sa) return [];
+  try { const { data, error } = await sa.rpc('admin_fuentes', { dias }); return error ? [] : ((data && data.ciclos) || []); } catch (e) { return []; }
+}
+
+module.exports = { registrarRutas, registrarCiclo, limpiarAntiguos, clasificarUA, ciclosPorFuente, hayEstadisticas: () => !!sa };
