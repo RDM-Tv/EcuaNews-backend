@@ -135,3 +135,27 @@ test('retención: la recopilación no borra noticias', async () => {
   assert.deepEqual(await f.cleanOldNews(), { eliminadas: 0, modo: 'retencion_historica_no_destructiva' });
   assert.ok(f.EDAD_MAX_DIAS >= 1);
 });
+
+test('diagnóstico: HTTP 402 se explica como pago requerido', () => {
+  const c = clasificarError('directo: Request failed with status code 402');
+  assert.equal(c.categoria, 'pago_requerido');
+  assert.ok(FEEDS.filter(f => /rss\.app/.test(f.url)).every(f => f.activo === false && f.pausada), 'los feeds de rss.app (402) están pausados');
+});
+
+test('puentes sociales: aplica vías gratuitas, valida usuarios y reactiva la fuente', () => {
+  const { aplicarSociales, urlsX, usuarioValido } = require('../src/puentes');
+  const fs = require('fs'), os = require('os'), path = require('path');
+  assert.ok(usuarioValido('@Emergencias_Ec') && !usuarioValido('no valido!') && !usuarioValido('a'.repeat(16)));
+  assert.ok(urlsX('Emergencias_Ec')[0].includes('/Emergencias_Ec/'));
+  const ruta = path.join(os.tmpdir(), 'soc-' + Date.now() + '.json');
+  fs.writeFileSync(ruta, JSON.stringify({ fuentes: { f1: { x: 'cuenta_x', feeds: ['https://politepol.example/fd/a.xml', 'http://inseguro.example/x.xml'] }, f2: { x: 'mal usuario!' }, nada: { x: 'abc' } } }));
+  const feeds = [{ id: 'f1', url: 'u', alt: [], activo: false, pausada: 'x' }, { id: 'f2', url: 'u', alt: [], activo: false, pausada: 'x' }];
+  const r = aplicarSociales(feeds, ruta);
+  assert.equal(feeds[0].activo, true); assert.equal(feeds[0].pausada, undefined);
+  assert.equal(feeds[0].url, 'https://politepol.example/fd/a.xml');       // primero tus feeds propios
+  assert.ok(feeds[0].alt.some(u => u.includes('/cuenta_x/')));            // luego los puentes de X
+  assert.ok(!feeds[0].alt.concat(feeds[0].url).some(u => u.startsWith('http://')), 'solo https');
+  assert.equal(feeds[1].activo, false);                                    // usuario inválido: sigue pausada
+  assert.equal(r.ignoradas.length, 2);
+  fs.unlinkSync(ruta);
+});

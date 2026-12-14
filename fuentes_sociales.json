@@ -1,0 +1,5 @@
+{
+  "_ayuda": "Completa solo las fuentes que quieras reactivar. 'x' = usuario de X sin @. 'feeds' = direcciones de feeds creados en servicios gratuitos. Ejemplo abajo (se ignora porque empieza con _).",
+  "_ejemplo": { "emergencias_ec": { "x": "usuario_de_x", "feeds": [] } },
+  "fuentes": {}
+}

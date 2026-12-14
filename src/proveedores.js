@@ -4,7 +4,7 @@
 // los feeds (todos devuelven 404 a la vez), seguir golpeándolo cada 15 minutos no sirve de nada y llena el panel de errores.
 // Aquí se detecta ese caso: si en un ciclo ≥3 fuentes del mismo proveedor fallan y NINGUNA responde, el "circuito" del
 // proveedor se abre; mientras esté abierto solo se le sondea 1 de cada 8 ciclos, y se cierra solo cuando vuelve a responder.
-const GENERADORES = /(^|\.)(politepaul\.com|rss\.app|fetchrss\.com)$/i;
+const GENERADORES = /(^|\.)(politepaul\.com|rss\.app|fetchrss\.com|fxtwitter\.com)$|^nitter\./i;
 const hostDe = u => { try { return new URL(String(u)).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
 const esGenerador = u => GENERADORES.test(hostDe(u));
 const MIN_FUENTES = 3;

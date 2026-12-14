@@ -8,6 +8,7 @@ const { hostDe, esGenerador } = require('./proveedores');
 const CATEGORIAS = {
   enlace_roto: { causa: 'La dirección del feed ya no existe (HTTP 404/410). Si es un feed generado por un servicio externo, venció, se borró o ese servicio dejó de funcionar.', solucion: 'Si el medio tiene sitio web: apuntar la fuente a su RSS propio (/feed/) y al respaldo de Bing/HTML. Si es una cuenta de X o Facebook: generar un feed nuevo y reemplazar la URL, o dejar la fuente pausada (pausada) hasta tener uno.' },
   bloqueado: { causa: 'El sitio rechaza las lecturas automáticas desde el servidor (HTTP 401/403), típico de protección anti-bots o de bloqueo a IP de centros de datos.', solucion: 'Usar la lectura por Bing News (bing) o por portada (html) como respaldo; si persiste, el medio no permite acceso automático y conviene pausarla.' },
+  pago_requerido: { causa: 'El generador de feeds (rss.app u otro) responde 402 Payment Required: el plan venció, se pasó del límite de feeds o requiere pago.', solucion: 'Renovar o ampliar el plan del generador, o reemplazar esos feeds por el RSS propio del medio. Mientras tanto conviene dejar la fuente pausada.' },
   limite: { causa: 'El sitio limita las solicitudes (HTTP 429): se pidió demasiado seguido.', solucion: 'Espaciar la lectura de esa fuente o dejar que el reintento espaciado automático la recupere.' },
   servidor: { causa: 'El servidor del medio respondió con error interno (HTTP 5xx). Suele ser temporal.', solucion: 'Esperar: el sistema reintenta solo. Si dura más de un día, revisar si el medio cambió de dirección.' },
   dns: { causa: 'El dominio no existe o no se resuelve (ENOTFOUND).', solucion: 'Verificar que el dominio siga vigente; si el medio cambió de dominio, actualizar la URL; si desapareció, pausarla.' },
@@ -32,6 +33,7 @@ function clasificarError(texto) {
   if (/proveedor.*ca[ií]do|circuito abierto/i.test(t)) categoria = 'omitido';
   else if (/status code (404|410)/i.test(t)) categoria = 'enlace_roto';
   else if (/status code (401|403)/i.test(t)) categoria = 'bloqueado';
+  else if (/status code 402/i.test(t)) categoria = 'pago_requerido';
   else if (/status code 429/i.test(t)) categoria = 'limite';
   else if (/status code 5\d\d/i.test(t)) categoria = 'servidor';
   else if (/ENOTFOUND|EAI_AGAIN/i.test(t)) categoria = 'dns';
@@ -69,6 +71,7 @@ function categoriaPrincipal(intentos, errorCrudo) {
 function tipoAcceso(feed) {
   if (feed.referencia) return 'portal_oficial';
   const host = hostDe(feed.url);
+  if (/^nitter\.|fxtwitter/.test(host)) return 'puente_x_gratuito';
   if (/politepaul/.test(host)) return 'cuenta_x_politepaul';
   if (/rss\.app/.test(host)) return 'facebook_rssapp';
   if (/fetchrss/.test(host)) return 'facebook_fetchrss';
@@ -155,13 +158,13 @@ function construirDiagnostico({ feeds = [], estados = new Map(), ciclos = [], ci
   };
 }
 
-const COLUMNAS_CSV = ['id', 'nombre', 'estado', 'activa', 'pausada_motivo', 'proveedor', 'tipo_acceso', 'fallos_consecutivos', 'ultima_lectura_ok', 'minutos_desde_lectura_ok', 'via_ultima_lectura', 'categoria_error', 'http', 'causa_probable', 'solucion_recomendada', 'intento_1', 'intento_2', 'intento_3', 'intento_4', 'intento_5', 'url_principal', 'urls_alternas', 'respaldo_bing', 'respaldo_html', 'notas_leidas', 'notas_guardadas', 'duplicadas', 'descartadas_antiguas', 'filtradas', 'exito_pct', 'ciclos_periodo', 'info_ultimo_ciclo'];
+const COLUMNAS_CSV = ['id', 'nombre', 'estado', 'activa', 'pausada_motivo', 'proveedor', 'tipo_acceso', 'fallos_consecutivos', 'ultima_lectura_ok', 'minutos_desde_lectura_ok', 'via_ultima_lectura', 'categoria_error', 'http', 'causa_probable', 'solucion_recomendada', 'intento_1', 'intento_2', 'intento_3', 'intento_4', 'intento_5', 'intento_6', 'intento_7', 'intento_8', 'url_principal', 'urls_alternas', 'respaldo_bing', 'respaldo_html', 'notas_leidas', 'notas_guardadas', 'duplicadas', 'descartadas_antiguas', 'filtradas', 'exito_pct', 'ciclos_periodo', 'info_ultimo_ciclo'];
 const celda = v => { const s = v == null ? '' : String(v); return /[",\n\r;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function aCsv(d) {
   const lineas = [COLUMNAS_CSV.join(',')];
   for (const f of d.fuentes) {
     const r = { ...f, urls_alternas: (f.urls_alternas || []).join(' ; '), respaldo_bing: f.respaldo_bing ? 'sí' : 'no', respaldo_html: f.respaldo_html ? 'sí' : 'no', activa: f.activa ? 'sí' : 'no' };
-    f.intentos.slice(0, 5).forEach((i, k) => { r['intento_' + (k + 1)] = `${i.via}: ${i.texto}`.slice(0, 400); });
+    f.intentos.slice(0, 8).forEach((i, k) => { r['intento_' + (k + 1)] = `${i.via}: ${i.texto}`.slice(0, 400); });
     lineas.push(COLUMNAS_CSV.map(c => celda(r[c])).join(','));
   }
   return '\ufeff' + lineas.join('\r\n');

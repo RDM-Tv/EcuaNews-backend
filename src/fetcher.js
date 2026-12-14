@@ -122,7 +122,9 @@ async function processFeed(feed) {
     ].filter(t => t && t.url);
 
     let parsed = null, via = null, infoHtml = null;
+    const hostsCaidos = new Set();   // host que ya falló por tiempo/bloqueo/DNS en este ciclo: no se insiste con sus otras URLs
     for (const t of intentos) {
+      if (t.via !== 'html' && t.url && hostsCaidos.has(hostProveedor(t.url))) { intentosFallidos.push(`${t.via}: omitido: ${hostProveedor(t.url)} ya no respondió en este ciclo`); continue; }
       if (t.via !== 'html' && debeOmitir(t.url, CIRCUITOS, CICLO)) { intentosFallidos.push(`${t.via}: omitido: proveedor externo caído (circuito abierto), se sondea cada ${8 * 15 / 60} h`); continue; }
       try {
         if (t.via === 'html') {
@@ -144,6 +146,7 @@ async function processFeed(feed) {
         intentosFallidos.push(`${t.via}: sin noticias`);
       } catch (e) {
         if (t.via !== 'html' && esGenerador(t.url)) INTENTOS_PROV.push({ host: hostProveedor(t.url), ok: false });
+        if (t.via !== 'html' && t.url && /timeout|ETIMEDOUT|ECONNABORTED|ENOTFOUND|EAI_AGAIN|ECONNRESET|socket|TLS|status code (401|403|429)|anti-?bot/i.test(String(e.message))) hostsCaidos.add(hostProveedor(t.url));
         intentosFallidos.push(`${t.via}: ${String(e.message).split('\n')[0].slice(0, 160)}`);
       }
     }
