@@ -191,7 +191,7 @@ test('histórico: Stooq, Yahoo, CoinGecko y Kraken se leen y descartan valores i
 });
 test('histórico: SBU oficial y símbolo de cripto desde la etiqueta', () => {
   const s = he.serieSbu();
-  assert.equal(s.length, 10); assert.equal(s[0].valor, 366); assert.equal(s.at(-1).valor, 470);
+  assert.equal(s.length, 11); assert.equal(s[0].valor, 366); assert.equal(s.at(-1).valor, 482);   // 2026: USD 482
   assert.equal(he.simboloDe('Bitcoin (BTC)'), 'BTC');
   assert.equal(he.simboloDe('Oro'), null);
 });

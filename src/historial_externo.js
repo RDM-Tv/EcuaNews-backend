@@ -4,6 +4,7 @@
 //  · Oro, plata, platino → Stooq (spot) o Yahoo (futuros)   · Acciones → Yahoo o Stooq   · SBU → Ministerio del Trabajo
 const axios = require('axios');
 const { seriePublicaWti } = require('./historial');
+const { serieCurada, CLAVES_CURADAS } = require('./serie_curada');
 
 const NAV = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Accept: 'application/json,text/csv,*/*' };
 const SEIS_HORAS = 6 * 3600 * 1000;
@@ -14,7 +15,7 @@ const KRAKEN = { BTC: 'XBTUSD', ETH: 'ETHUSD', XRP: 'XRPUSD', SOL: 'SOLUSD', DOG
 const METALES = { metal_oro: { stooq: 'xauusd', yahoo: 'GC=F' }, metal_plata: { stooq: 'xagusd', yahoo: 'SI=F' }, metal_platino: { stooq: 'xptusd', yahoo: 'PL=F' } };
 
 // Salario básico unificado (USD/mes), vigente cada 1 de enero. Fuente: acuerdos del Ministerio del Trabajo.
-const SBU = { 2016: 366, 2017: 375, 2018: 386, 2019: 394, 2020: 400, 2021: 400, 2022: 425, 2023: 450, 2024: 460, 2025: 470 };
+const SBU = { 2016: 366, 2017: 375, 2018: 386, 2019: 394, 2020: 400, 2021: 400, 2022: 425, 2023: 450, 2024: 460, 2025: 470, 2026: 482 };   // 2026: acuerdo tripartito (Ministerio del Trabajo); el de 2027 (USD 500) se añade cuando rija
 
 const pt = (ms, v, unidad, fuente) => ({ valor: v, unidad, fuente, registrado_en: new Date(ms).toISOString() });
 const valido = v => Number.isFinite(v) && v > 0;
@@ -71,6 +72,7 @@ async function serieExterna(clave, { dias = 1825, etiqueta = '', unidad = '' } =
   let pts = [];
   if (clave === 'petroleo_wti') pts = await seriePublicaWti(1825);
   else if (clave === 'sbu') pts = serieSbu(unidad || 'USD/mes');
+  else if (CLAVES_CURADAS.includes(clave)) pts = serieCurada(clave);   // combustibles, inflación y canasta: cifras verificadas (serie_curada.js)
   else if (/^cripto_[1-3]$/.test(clave)) {
     const s = simboloDe(etiqueta), u = unidad || 'USD';
     if (s) pts = await primero(
@@ -93,4 +95,5 @@ async function serieExterna(clave, { dias = 1825, etiqueta = '', unidad = '' } =
 }
 
 const fuenteDe = pts => (pts[0] && pts[0].fuente) || '';
+const SERIE_EXTERNA_PUBLICA = clave => clave === 'petroleo_wti' || clave === 'sbu' || CLAVES_CURADAS.includes(clave);
 module.exports = { serieExterna, fuenteDe, parseStooqHist, parseYahooHist, parseCoinGeckoHist, parseKrakenHist, serieSbu, simboloDe, SBU };

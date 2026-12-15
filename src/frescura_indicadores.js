@@ -20,7 +20,23 @@ function limiteHoras(clave) {
   return p ? UMBRALES_PREFIJO[p] : 24 * 60;
 }
 
+const COMBUSTIBLES = new Set(['gasolina_extra', 'gasolina_ecopais', 'gasolina_super', 'diesel']);
 function enriquecerFrescura(indicador, ahora = Date.now()) {
+  if (COMBUSTIBLES.has(indicador?.clave)) return frescuraCombustible(indicador, ahora);
+  return frescuraGeneral(indicador, ahora);
+}
+// Los combustibles cambian el día 12. Un precio solo es "vigente" si se verificó PARA EL PERIODO ACTUAL; pasadas 36 h del inicio del periodo
+// sin verificar el nuevo precio se marca desactualizado (antes bastaba con que el sistema hubiera "mirado" hace menos de 60 días).
+function frescuraCombustible(indicador, ahora) {
+  const { periodoVigente, vigenciaDe } = require('./combustibles');
+  const ts = indicador?.actualizado_en ? Date.parse(indicador.actualizado_en) : NaN;
+  const edad_horas = Number.isFinite(ts) ? Math.max(0, (ahora - ts) / 3600000) : null;
+  const per = periodoVigente(ahora), vig = vigenciaDe(indicador?.nota);
+  const verificadoEsteperiodo = !!vig && vig >= per.desde;
+  const estado_frescura = !indicador?.valor || edad_horas === null ? 'sin_dato' : (verificadoEsteperiodo || per.horasDesde < 36) ? 'vigente' : 'desactualizado';
+  return { ...indicador, edad_horas: edad_horas === null ? null : Math.round(edad_horas), estado_frescura, vigencia_desde: vig, periodo_actual_desde: per.desde };
+}
+function frescuraGeneral(indicador, ahora) {
   const ts = indicador?.actualizado_en ? Date.parse(indicador.actualizado_en) : NaN;
   const edad_horas = Number.isFinite(ts) ? Math.max(0, (ahora - ts) / 3600000) : null;
   const limite = limiteHoras(indicador?.clave);

@@ -11,6 +11,8 @@ sbu: 'https://www.trabajo.gob.ec/despues-de-casi-una-decada-hay-consenso-gobiern
 sbu2027: 'https://www.trabajo.gob.ec/el-gobierno-de-daniel-noboa-acoge-el-pedido-de-los-trabajadores-el-salario-basico-subira-a-usd-500/',
 wti: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=DCOILWTICO',
 combustibles: 'https://precios.ec/gasolina/',
+inflacion_alt: 'https://tagline-soluciones.com/indicadores/inflacion/',
+canasta_alt: 'https://tagline-soluciones.com/indicadores/canasta-basica/',
 };
 const UA = 'Mozilla/5.0 (compatible; EcuaNewsBot/1.0; +https://rdm-tv.github.io/EcuaNews/)';
 async function pagina(url) {
@@ -50,6 +52,17 @@ const re = new RegExp(nombre + '[\\s\\S]{0,180}?(?:\\$|USD)?\\s*([0-9]{1,2}[,.][
 const m = re.exec(texto);
 return m ? num(m[1]) : null;
 }
+const MES_N = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+function periodoIso(mesTxt, anio) { const m = MES_N[String(mesTxt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')]; if (!m) return null; return new Date(Date.UTC(Number(anio), m, 0, 17)).toISOString(); }
+// Respaldo: ficha pública que regenera el dato desde el boletín del INEC (se usa solo si la página del INEC cambió de formato)
+function extraerInflacionAlt(texto) {
+const m = /(-?\d{1,2},\d{2})\s*%\s*Inflaci[oó]n anual\s*·\s*([A-Za-záéíóúñ]+) de (20\d{2})/i.exec(texto);
+return m ? { valor: num(m[1]), fecha: `${m[2]} de ${m[3]}`, periodoISO: periodoIso(m[2], m[3]) } : null;
+}
+function extraerCanastaAlt(texto) {
+const m = /\$\s?(\d{3,4},\d{2})\s+Costo de la canasta[^·]{0,50}·\s*([A-Za-záéíóúñ]+) de (20\d{2})/i.exec(texto);
+return m ? { valor: num(m[1]), fecha: `${m[2]} de ${m[3]}`, periodoISO: periodoIso(m[2], m[3]) } : null;
+}
 function extraerSbu(texto) {
 const m = /Salario B[aá]sico Unificado[\s\S]{0,900}?USD\s482(?:[,.]00)?/i.exec(texto);
 return m ? '482.00' : null;
@@ -84,6 +97,9 @@ try {
 const raw = clave === 'petroleo_wti' ? String((await axios.get(url, { timeout: 18000, responseType: 'text' })).data || '') : await pagina(url);
 let texto = raw;
 let dato = extraer(texto);
+if (dato == null && (clave === 'inflacion' || clave === 'canasta_basica')) {   // el INEC cambió de formato en julio de 2026: respaldo con la ficha pública
+try { dato = (clave === 'inflacion' ? extraerInflacionAlt : extraerCanastaAlt)(await pagina(clave === 'inflacion' ? FUENTES.inflacion_alt : FUENTES.canasta_alt)); if (dato) texto = 'respaldo'; } catch (e) { /* se informa abajo */ }
+}
 if (clave === 'sbu' && fechaEcuador() >= '2027-01-01') {
 const texto2027 = await pagina(FUENTES.sbu2027);
 const nuevo = extraerSbu2027(texto2027);
@@ -96,35 +112,19 @@ const nota = `${fuente}${periodo} · Verificado: ${new Date().toLocaleDateString
 const actualizado = new Date().toISOString();
 const { error } = await supabase.from('indicadores').update({ valor: String(valor), unidad, nota, actualizado_en: actualizado }).eq('clave', clave);
 if (error) throw error;
-await supabase.from('indicadores_historial').insert({ clave, valor: String(valor), unidad, fuente: fuente.split('·')[0].trim(), registrado_en: actualizado }).then(({error:e}) => { if(e && !/does not exist|schema cache/i.test(e.message||'')) console.warn('Historial indicador:',e.message); });
+const registrado = dato && typeof dato === 'object' && dato.periodoISO ? dato.periodoISO : actualizado;   // datos mensuales: se guardan en el mes al que corresponden
+if (registrado !== actualizado) { const ya = await supabase.from('indicadores_historial').select('clave').eq('clave', clave).eq('registrado_en', registrado).limit(1); if (!ya.error && (ya.data || []).length) { resultados.push({ clave, ok: true, valor: String(valor) }); continue; } }
+await supabase.from('indicadores_historial').insert({ clave, valor: String(valor), unidad, fuente: fuente.split('·')[0].trim(), registrado_en: registrado }).then(({error:e}) => { if(e && !/does not exist|schema cache/i.test(e.message||'')) console.warn('Historial indicador:',e.message); });
 resultados.push({ clave, ok: true, valor: String(valor) });
 } catch (e) { resultados.push({ clave, ok: false, motivo: String(e.message || e).slice(0, 180) }); }
 }
-// Precios de venta al público: consulta diaria, vigencia normalmente mensual.
-// Precios.ec publica cifras atribuidas a ARCH; se identifica expresamente como fuente secundaria.
+// Precios de venta al público (periodo mensual que empieza el día 12): ver combustibles.js
 try {
-const combustibles = await pagina(FUENTES.combustibles);
-const precios = [
-['gasolina_extra', extraerCombustible(combustibles, 'Gasolina Extra'), 'USD/galón', 'Precios.ec · precio público atribuido a ARCH · vigencia mensual'],
-['gasolina_ecopais', extraerCombustible(combustibles, 'Gasolina Ecopaís'), 'USD/galón', 'Precios.ec · precio público atribuido a ARCH · vigencia mensual'],
-['diesel', extraerCombustible(combustibles, 'Diésel Premium'), 'USD/galón', 'Precios.ec · precio público atribuido a ARCH · vigencia mensual'],
-['gasolina_super',  extraerCombustible(combustibles, 'Gasolina Súper'), 'USD/galón', 'Precios.ec · referencial liberalizado; varía por estación'],
-];
-for (const [clave, valor, unidad, fuente] of precios) {
-if (valor == null || !Number.isFinite(Number(valor))) {
-resultados.push({ clave, ok: false, motivo: 'No se pudo validar el precio vigente; se conserva el anterior.' });
-continue;
-}
-const nota = `${fuente} · Consultado: ${fechaEcuador()} · ${FUENTES.combustibles}`;
-const actualizado = new Date().toISOString();
-const { error } = await supabase.from('indicadores').update({ valor: String(valor), unidad, nota, actualizado_en: actualizado }).eq('clave', clave);
-if (error) throw error;
-await supabase.from('indicadores_historial').insert({ clave, valor: String(valor), unidad, fuente: fuente.split('·')[0].trim(), registrado_en: actualizado }).then(({error:e}) => { if(e && !/does not exist|schema cache/i.test(e.message||'')) console.warn('Historial indicador:',e.message); });
-resultados.push({ clave, ok: true, valor: String(valor) });
-}
+const { actualizarCombustibles } = require('./combustibles');
+resultados.push(...await actualizarCombustibles({ supabase, pagina, extraerCombustible, urlPrecios: FUENTES.combustibles }));
 } catch (e) {
 for (const clave of ['gasolina_extra','gasolina_ecopais','gasolina_super','diesel'])
-resultados.push({ clave, ok: false, motivo: `Fuente de precios no disponible: ${String(e.message || e).slice(0,120)}` });
+resultados.push({ clave, ok: false, motivo: `No se pudo actualizar: ${String(e.message || e).slice(0,120)}` });
 }
 const ok = resultados.filter(x => x.ok).length;
 console.log(`📈 Indicadores automáticos: ${ok} actualizados / ${resultados.length} revisados`);
@@ -136,4 +136,4 @@ if (actualizacionEnCurso) return actualizacionEnCurso;
 actualizacionEnCurso = ejecutarActualizacion().finally(() => { actualizacionEnCurso = null; });
 return actualizacionEnCurso;
 }
-module.exports = { actualizarIndicadores, extraerRiesgo, extraerInflacion, extraerCanasta, extraerCombustible, extraerSbu, extraerSbu2027, extraerWti, fechaEcuador };
+module.exports = { extraerInflacionAlt, extraerCanastaAlt, periodoIso, actualizarIndicadores, extraerRiesgo, extraerInflacion, extraerCanasta, extraerCombustible, extraerSbu, extraerSbu2027, extraerWti, fechaEcuador };

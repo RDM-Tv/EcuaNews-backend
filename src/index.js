@@ -349,6 +349,14 @@ cron.schedule('15 6 * * *', () => {
 }, { timezone: 'America/Guayaquil' });
 
 // Promedios y topes del BCE (hipotecario, ahorro, plazo fijo): cada día a las 07:30 (la página se renueva a inicios de mes).
+// Combustibles: el precio cambia el día 12 a las 00:00. Del 11 al 16 se revisa cada 30 minutos (verificación cruzada); el resto del mes, cada 6 horas.
+const revisarCombustibles = () => require('./indicadores').actualizarIndicadores().catch(e => console.error('Combustibles:', e.message));
+cron.schedule('*/30 * 11-16 * *', revisarCombustibles, { timezone: 'America/Guayaquil' });
+cron.schedule('20 */6 * * *', revisarCombustibles, { timezone: 'America/Guayaquil' });
+// Historial de la canasta: se completa desde los boletines del INEC (una vez al arrancar y cada semana)
+const rellenarCanastaInec = () => require('./inec_boletines').rellenarCanasta({ supabase: require('./db').supabase, axios: require('axios'), conocidos: ['2024-07', '2026-01', '2026-03', '2026-06', '2026-07', '2026-11'] }).then(r => { if (r.agregados && r.agregados.length) console.log('📈 Canasta: relleno histórico', r.agregados.length, 'meses'); }).catch(e => console.warn('Relleno canasta:', e.message));
+cron.schedule('40 5 * * 1', rellenarCanastaInec, { timezone: 'America/Guayaquil' });
+setTimeout(rellenarCanastaInec, 120000);
 cron.schedule('30 7 * * *', () => actualizarTasasBce().then(r => { if (!r.ok) console.warn('Tasas BCE:', r.motivo); }).catch(e => console.error('Tasas BCE:', e.message)), { timezone: 'America/Guayaquil' });
 
 // Mercados en vivo: criptomonedas y metales cada 10 min; acciones cada 15 min en horario bursátil (lun–vie, 8:00–17:00 Ecuador).

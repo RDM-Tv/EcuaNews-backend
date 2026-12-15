@@ -14,6 +14,9 @@ const { validarRangoArchivo } = require('./archivo');
 const { aCsv, aTexto } = require('./diagnostico');
 const { enriquecerFrescura } = require('./frescura_indicadores');
 const bitacora = require('./bitacora');
+const { serieExterna } = require('./historial_externo');
+const { construirSerie } = require('./historial');
+const { CLAVES_CURADAS } = require('./serie_curada');
 const VERSION = require('../package.json').version;
 
 const COLS = 'id,titulo,resumen,fuente_id,fuente_nombre,ciudad,ciudad_label,categoria,tipo,url,img_url,publicado_en';
@@ -167,6 +170,41 @@ function registrarRutas(app) {
   });
 }
 
+// ── Auditoría de indicadores: cómo se actualiza cada uno, cuándo, y cuánta historia tiene ──
+const AUTOMATIZACION = {
+  riesgo_pais: { fuente: 'Banco Central del Ecuador (página oficial)', frecuencia: 'diaria', esperados_anio: 250 },
+  petroleo_wti: { fuente: 'FRED (Reserva Federal de St. Louis)', frecuencia: 'diaria', esperados_anio: 250 },
+  inflacion: { fuente: 'INEC (boletín IPC) · respaldo: ficha pública', frecuencia: 'mensual', esperados_anio: 12 },
+  canasta_basica: { fuente: 'INEC (boletín IPC) · respaldo: ficha pública', frecuencia: 'mensual', esperados_anio: 12 },
+  sbu: { fuente: 'Ministerio del Trabajo', frecuencia: 'anual', esperados_anio: 1 },
+  gasolina_extra: { fuente: 'Precios.ec + prensa (verificación cruzada), calendario ARCH', frecuencia: 'mensual (día 12)', esperados_anio: 12 },
+  gasolina_ecopais: { fuente: 'Precios.ec + prensa (verificación cruzada), calendario ARCH', frecuencia: 'mensual (día 12)', esperados_anio: 12 },
+  diesel: { fuente: 'Precios.ec + prensa (verificación cruzada), calendario ARCH', frecuencia: 'mensual (día 12)', esperados_anio: 12 },
+  gasolina_super: { fuente: 'Precios.ec + prensa (precio sugerido Petroecuador)', frecuencia: 'mensual (día 12)', esperados_anio: 12 },
+};
+async function auditarIndicadores() {
+  const { data, error } = await supabase.from('indicadores').select('clave,etiqueta,valor,unidad,nota,actualizado_en,orden').order('orden', { ascending: true });
+  if (error) throw new Error(error.message);
+  const filas = [];
+  for (const x of data || []) {
+    const esMercado = /^(cripto_|metal_|accion_)/.test(x.clave);
+    const meta = AUTOMATIZACION[x.clave] || (esMercado ? { fuente: 'APIs públicas (CoinGecko/Kraken, Stooq/Yahoo)', frecuencia: 'cada 10-15 min', esperados_anio: 250 } : { fuente: 'sin origen automático conocido', frecuencia: 'manual', esperados_anio: 12 });
+    const h = await supabase.from('indicadores_historial').select('valor,unidad,fuente,registrado_en').eq('clave', x.clave).gte('registrado_en', new Date(Date.now() - 1825 * 864e5).toISOString()).order('registrado_en', { ascending: true }).limit(2000);
+    let externos = []; try { externos = await serieExterna(x.clave, { dias: 1825, etiqueta: x.etiqueta || '', unidad: x.unidad || '' }); } catch (e) { /* se informa abajo */ }
+    const serie = construirSerie({ filas: h.data || [], externos, actual: x });
+    const desde = serie[0] && serie[0].registrado_en, hasta = serie.at(-1) && serie.at(-1).registrado_en;
+    const spanDias = desde ? Math.round((Date.parse(hasta) - Date.parse(desde)) / 864e5) : 0;
+    const ult12 = serie.filter(p => Date.parse(p.registrado_en) >= Date.now() - 365 * 864e5).length;
+    const necesarios = Math.max(1, Math.round(meta.esperados_anio * 0.7));
+    const fr = enriquecerFrescura(x);
+    const cobertura = spanDias >= 360 && ult12 >= Math.min(necesarios, meta.esperados_anio === 1 ? 1 : necesarios) ? 'completa' : spanDias >= 180 ? 'parcial' : 'insuficiente';
+    filas.push({ clave: x.clave, etiqueta: x.etiqueta, valor: x.valor, unidad: x.unidad, actualizado_en: x.actualizado_en, estado_frescura: fr.estado_frescura, vigencia_desde: fr.vigencia_desde || null,
+      fuente: meta.fuente, frecuencia: meta.frecuencia, automatico: !!AUTOMATIZACION[x.clave] || esMercado,
+      historial: { puntos: serie.length, ultimos_12_meses: ult12, desde, hasta, dias: spanDias, serie_verificada_incluida: CLAVES_CURADAS.includes(x.clave) || x.clave === 'sbu' || x.clave === 'petroleo_wti' || esMercado, cobertura } });
+  }
+  return { generado_en: new Date().toISOString(), total: filas.length, sin_historial_completo: filas.filter(f => f.historial.cobertura !== 'completa').length, desactualizados: filas.filter(f => f.estado_frescura !== 'vigente').length, indicadores: filas };
+}
+
 // ── Panel ───────────────────────────────────────────────────────────────────────────────────────────────────
 function registrarRutasAdmin(app, { getDiagnostico, getCircuitos }) {
   const ciclosDe = () => require('./stats').ciclosPorFuente(30);
@@ -180,6 +218,20 @@ function registrarRutasAdmin(app, { getDiagnostico, getCircuitos }) {
     if (formato === 'csv') return res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="ecuanews-diagnostico-fuentes-${sello}.csv"`).send(aCsv(d));
     if (formato === 'txt') return res.set('Content-Type', 'text/plain; charset=utf-8').set('Content-Disposition', `attachment; filename="ecuanews-informe-fuentes-${sello}.txt"`).send('\ufeff' + aTexto(d));
     res.json({ ok: true, ...d });
+  });
+
+  // Auditoría de TODOS los indicadores (automatización, frescura e historial) y acciones manuales
+  app.get('/api/admin/indicadores/auditoria', auth('control'), async (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json({ ok: true, ...(await auditarIndicadores()) }); }
+    catch (e) { res.status(500).json({ ok: false, error: String(e.message || e).slice(0, 160) }); }
+  });
+  app.post('/api/admin/indicadores/actualizar', auth('indicadores'), async (req, res) => {
+    try { const r = await require('./indicadores').actualizarIndicadores(); res.json({ ok: true, ...r }); }
+    catch (e) { res.status(500).json({ ok: false, error: String(e.message || e).slice(0, 160) }); }
+  });
+  app.post('/api/admin/indicadores/completar-historial', auth('indicadores'), async (req, res) => {
+    try { const r = await require('./inec_boletines').rellenarCanasta({ supabase, axios: require('axios'), conocidos: ['2024-07', '2026-01', '2026-03', '2026-06', '2026-07', '2026-11'] }); bitacora.registrar('info', 'indicadores', `Relleno de canasta: ${r.agregados ? r.agregados.length : 0} meses agregados, ${r.errores ? r.errores.length : 0} con error`); res.json(r); }
+    catch (e) { res.status(500).json({ ok: false, error: String(e.message || e).slice(0, 160) }); }
   });
 
   // Centro de control editorial
