@@ -314,6 +314,7 @@ registrarTasas(app);       // /api/tasas (hipotecario, ahorro, plazo fijo) y su 
 registrarSismos(app);      // /api/sismos (USGS + EMSC + GEOFON)
 registrarEmergencias(app); // /api/emergencias (avisos de IG-EPN, INAMHI, SGR e INOCAR)
 registrarSeo(app);
+require('./tablas').registrarRutas(app);   // 4.5: /api/tablas/ligapro y /api/tablas/libertadores
 registrarV45(app);                         // 4.5: /api/en-vivo, /api/mapa/eventos, /api/movilidad, /api/servicios-publicos, /api/archivo/cronologia
 registrarV45Admin(app, { getDiagnostico, getCircuitos });   // 4.5: /api/admin/diagnostico (CSV/TXT/JSON) y /api/admin/control
 registrarAdminPlus(app);   // panel: noticias, reportes, duplicados, indicadores, avisos, sistema, seguridad         // robots.txt, sitemaps y páginas por ciudad/categoría
@@ -355,6 +356,9 @@ cron.schedule('*/30 * 11-16 * *', revisarCombustibles, { timezone: 'America/Guay
 cron.schedule('20 */6 * * *', revisarCombustibles, { timezone: 'America/Guayaquil' });
 // Historial de la canasta: se completa desde los boletines del INEC (una vez al arrancar y cada semana)
 const rellenarCanastaInec = () => require('./inec_boletines').rellenarCanasta({ supabase: require('./db').supabase, axios: require('axios'), conocidos: ['2024-07', '2026-01', '2026-03', '2026-06', '2026-07', '2026-11'] }).then(r => { if (r.agregados && r.agregados.length) console.log('📈 Canasta: relleno histórico', r.agregados.length, 'meses'); }).catch(e => console.warn('Relleno canasta:', e.message));
+// Tablas de posiciones: se renuevan cada lunes a las 06:00 (y al arrancar), además del caché de 6 h al consultarlas
+cron.schedule('0 6 * * 1', () => require('./tablas').refrescarTodas().then(r => console.log('🏆 Tablas de posiciones:', JSON.stringify(r))), { timezone: 'America/Guayaquil' });
+setTimeout(() => require('./tablas').refrescarTodas().then(r => console.log('🏆 Tablas de posiciones:', JSON.stringify(r))).catch(() => {}), 60000);
 cron.schedule('40 5 * * 1', rellenarCanastaInec, { timezone: 'America/Guayaquil' });
 setTimeout(rellenarCanastaInec, 120000);
 cron.schedule('30 7 * * *', () => actualizarTasasBce().then(r => { if (!r.ok) console.warn('Tasas BCE:', r.motivo); }).catch(e => console.error('Tasas BCE:', e.message)), { timezone: 'America/Guayaquil' });

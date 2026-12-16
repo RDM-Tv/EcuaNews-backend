@@ -60,3 +60,13 @@ from public.noticias;
 -- end $f$;
 -- drop trigger if exists proteger_archivo_trg on public.noticias;
 -- create trigger proteger_archivo_trg before delete on public.noticias for each row execute function public.proteger_archivo();
+
+
+-- 7) Tablas de posiciones (LigaPro Ecuador y Copa Libertadores): copia de respaldo por si ESPN no responde.
+create table if not exists public.tablas_posiciones (
+  liga text primary key,
+  temporada text,
+  datos jsonb not null,
+  actualizado_en timestamptz not null default now()
+);
+alter table public.tablas_posiciones enable row level security;   -- solo la lee/escribe el backend con la clave de servicio
