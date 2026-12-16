@@ -43,3 +43,33 @@ test('tablas: si ESPN falla, entrega la última copia y lo avisa', async () => {
   await assert.rejects(T.obtenerTabla('libertadores', { forzar: true, http: caido }));
   await assert.rejects(T.obtenerTabla('inexistente'));
 });
+
+const ev = (id, fecha, a, b, ga, gb, extra = {}) => ({ id, date: fecha, status: { type: { state: 'post', completed: true, shortDetail: 'FT' } }, season: extra.season ? { slug: extra.season } : undefined,
+  competitions: [{ competitors: [{ homeAway: 'home', score: String(ga), team: { displayName: a, logo: 'https://l/' + a + '.png' } }, { homeAway: 'away', score: String(gb), team: { displayName: b, logo: 'https://l/' + b + '.png' } }] }] });
+
+test('tablas: calcula la tabla con los resultados (puntos, diferencia y desempates)', () => {
+  const p = T.parseResultados({ events: [ev(1, '2026-03-01T20:00Z', 'A', 'B', 2, 0), ev(2, '2026-03-08T20:00Z', 'B', 'C', 1, 1), ev(3, '2026-03-15T20:00Z', 'C', 'A', 0, 3), ev(4, '2026-03-22T20:00Z', 'A', 'B', 1, 1)] }, 'X');
+  const f = T.calcularFilas(p);
+  assert.deepEqual(f.map(x => [x.equipo, x.pj, x.pts, x.dif]), [['A', 3, 7, 5], ['B', 3, 2, -2], ['C', 2, 1, -3]].map(([e, pj, pts, dif]) => [e, pj, pts, dif]).map((x, i) => i === 1 ? ['B', 3, 2, -2] : x));
+  assert.equal(f[0].pos, 1);
+  assert.equal(T.parseResultados({ events: [{ id: 9, date: 'x', status: { type: { state: 'pre' } }, competitions: [{ competitors: [] }] }] }, 'X').length, 0, 'partidos sin marcador no cuentan');
+});
+
+test('tablas: detecta los grupos de la Libertadores por quién jugó contra quién', () => {
+  const grupo = (eq, d) => { const out = []; let k = 0; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) out.push(ev(eq[0] + k++, `2026-04-${String(d + k).padStart(2, '0')}T20:00Z`, eq[i], eq[j], i + 1, j)); return out; };
+  const events = [...grupo(['A1', 'A2', 'A3', 'A4'], 1), ...grupo(['B1', 'B2', 'B3', 'B4'], 10), ev('f', '2026-11-28T20:00Z', 'A1', 'B1', 1, 0)];
+  const c = T.tablaCalculada('libertadores', T.parseResultados({ events }, 'Copa Libertadores'));
+  assert.equal(c.grupos.length, 2); assert.deepEqual(c.grupos.map(g => g.filas.length), [4, 4]);
+  assert.deepEqual(c.grupos.map(g => g.nombre), ['Grupo A', 'Grupo B']);
+});
+
+test('tablas: si ESPN no entrega la tabla, la calcula con los resultados y trae los últimos partidos', async () => {
+  T._memoria.clear();
+  const year = new Date().getUTCFullYear();
+  const events = [ev(1, `${year}-01-10T20:00Z`, 'IDV', 'Aucas', 2, 0), ev(2, `${year}-01-17T20:00Z`, 'Aucas', 'LDU', 1, 1), ev(3, `${year}-01-24T20:00Z`, 'LDU', 'IDV', 0, 1)];
+  const http = { get: async url => { if (/standings/.test(url)) throw Object.assign(new Error('x'), { response: { status: 404 } }); return { data: { events } }; } };
+  const d = await T.obtenerTabla('ligapro', { forzar: true, http });
+  assert.equal(d.origen, 'calculada'); assert.equal(d.grupos[0].filas[0].equipo, 'IDV'); assert.equal(d.grupos[0].filas[0].pts, 6);
+  assert.equal(d.ultimos.length, 3); assert.equal(d.ultimos[0].id, '3', 'el más reciente primero'); assert.equal(d.ultimos[0].estado, 'post');
+  assert.ok(d.diagnostico.some(x => /HTTP 404/.test(x)));
+});
