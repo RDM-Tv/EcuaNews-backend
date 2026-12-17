@@ -49,6 +49,15 @@ async function recientes({ horas = 48, limite = 3000, incluirSoloAlertas = true,
   return filas;
 }
 
+// Filtro por ciudad: la noticia está etiquetada con esa ciudad, menciona su cantón, o nombra el lugar en el titular/resumen
+const normL = s => normalize(String(s || ''));
+function filtrarPorCiudad(items, key, lugar) {
+  const l = normL(lugar).trim();
+  if (!key && !l) return items;
+  return items.filter(i => (key && i.ciudad === key) || (l && ((i.cantones || []).some(c => normL(c).includes(l)) || normL(`${i.titular} ${i.resumen || ''}`).includes(l))));
+}
+const lugarValido = s => { const t = String(s || '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40); return t.length >= 3 ? t : ''; };
+
 const ecuadorDia = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 
 function registrarRutas(app) {
@@ -102,9 +111,10 @@ function registrarRutas(app) {
         const por_tipo = {}; eventos.forEach(e => e.tipos.forEach(t => { por_tipo[t] = (por_tipo[t] || 0) + 1; }));
         return { eventos, por_tipo, analizadas: sel.length };
       });
-      const eventos = provincia ? d.eventos.filter(e => e.provincias.includes(provincia)) : d.eventos;
+      const ciuKey = CIUDADES.has(String(req.query.ciudad || '')) && req.query.ciudad !== 'todas' ? String(req.query.ciudad) : '', lugar = lugarValido(req.query.lugar);
+      const eventos = filtrarPorCiudad(provincia ? d.eventos.filter(e => e.provincias.includes(provincia)) : d.eventos, ciuKey, lugar);
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
-      res.json({ ok: true, horas, provincia: provincia || 'todas', total: eventos.length, por_tipo: d.por_tipo, tipos: TIPOS_MOVILIDAD.map(k => ({ id: k, etiqueta: ETIQUETA[k] })), eventos: eventos.slice(0, 60),
+      res.json({ ok: true, horas, provincia: provincia || 'todas', ciudad: lugar || ciuKey || 'todas', total: eventos.length, por_tipo: (() => { const p = {}; eventos.forEach(e => e.tipos.forEach(t => { p[t] = (p[t] || 0) + 1; })); return p; })(), tipos: TIPOS_MOVILIDAD.map(k => ({ id: k, etiqueta: ETIQUETA[k] })), eventos: eventos.slice(0, 60),
         aviso: 'Se arma con las noticias de medios y entidades que EcuaNews monitorea (ANT, Policía, ECU 911, municipios, medios). Para el estado oficial de una vía confirma con la entidad responsable.', actualizado: new Date().toISOString() });
     } catch (e) { console.error('Movilidad:', e.message); res.status(500).json({ ok: false, error: 'No se pudo armar movilidad' }); }
   });
@@ -124,9 +134,12 @@ function registrarRutas(app) {
         return { items, por_tipo, analizadas: utiles.length };
       });
       const tipo = String(req.query.tipo || '');
-      const items = TIPOS_PUBLICOS.includes(tipo) ? d.items.filter(i => i.tipos.includes(tipo)) : d.items;
+      const ciuKey = CIUDADES.has(String(req.query.ciudad || '')) && req.query.ciudad !== 'todas' ? String(req.query.ciudad) : '', lugar = lugarValido(req.query.lugar);
+      const base = filtrarPorCiudad(d.items, ciuKey, lugar);
+      const por_tipo = {}; base.forEach(e => e.tipos.forEach(t => { por_tipo[t] = (por_tipo[t] || 0) + 1; }));
+      const items = TIPOS_PUBLICOS.includes(tipo) ? base.filter(i => i.tipos.includes(tipo)) : base;
       res.set('Cache-Control', 'public, max-age=90, stale-while-revalidate=180');
-      res.json({ ok: true, horas, total: items.length, por_tipo: d.por_tipo, tipos: TIPOS_PUBLICOS.map(k => ({ id: k, etiqueta: ETIQUETA[k] })), items: items.slice(0, 80),
+      res.json({ ok: true, horas, ciudad: lugar || ciuKey || 'todas', total: items.length, total_todas: d.items.length, por_tipo, tipos: TIPOS_PUBLICOS.map(k => ({ id: k, etiqueta: ETIQUETA[k] })), items: items.slice(0, 80),
         fuentes_institucionales: FEEDS.filter(f => f.activo && /gob\.ec|municip|alcald|inamhi|ecu ?911|riesgos|ministerio|iess|biess|polic/i.test(`${f.name} ${f.url} ${f.bing || ''}`)).map(f => f.name),
         aviso: 'Solo se muestran avisos publicados por medios o entidades monitoreadas. Verifica horarios y zonas afectadas con la empresa o institución responsable.', actualizado: new Date().toISOString() });
     } catch (e) { console.error('Servicios públicos:', e.message); res.status(500).json({ ok: false, error: 'No se pudo armar servicios públicos' }); }
@@ -191,7 +204,7 @@ async function auditarIndicadores() {
     const meta = AUTOMATIZACION[x.clave] || (esMercado ? { fuente: 'APIs públicas (CoinGecko/Kraken, Stooq/Yahoo)', frecuencia: 'cada 10-15 min', esperados_anio: 250 } : { fuente: 'sin origen automático conocido', frecuencia: 'manual', esperados_anio: 12 });
     const h = await supabase.from('indicadores_historial').select('valor,unidad,fuente,registrado_en').eq('clave', x.clave).gte('registrado_en', new Date(Date.now() - 1825 * 864e5).toISOString()).order('registrado_en', { ascending: true }).limit(2000);
     let externos = []; try { externos = await serieExterna(x.clave, { dias: 1825, etiqueta: x.etiqueta || '', unidad: x.unidad || '' }); } catch (e) { /* se informa abajo */ }
-    const serie = construirSerie({ filas: h.data || [], externos, actual: x });
+    const serie = construirSerie({ filas: h.data || [], externos, actual: x, clave: x.clave });
     const desde = serie[0] && serie[0].registrado_en, hasta = serie.at(-1) && serie.at(-1).registrado_en;
     const spanDias = desde ? Math.round((Date.parse(hasta) - Date.parse(desde)) / 864e5) : 0;
     const ult12 = serie.filter(p => Date.parse(p.registrado_en) >= Date.now() - 365 * 864e5).length;
@@ -302,4 +315,4 @@ function registrarRutasAdmin(app, { getDiagnostico, getCircuitos }) {
   });
 }
 
-module.exports = { registrarRutas, registrarRutasAdmin, recientes };
+module.exports = { registrarRutas, registrarRutasAdmin, recientes, filtrarPorCiudad };

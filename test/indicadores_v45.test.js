@@ -112,7 +112,7 @@ test('historial: combustibles, inflación y canasta tienen al menos un año de h
   assert.ok(CLAVES_CURADAS.includes('canasta_basica'));
   const ext = serieCurada('gasolina_extra'), eco = serieCurada('gasolina_ecopais');
   assert.deepEqual(ext.map(p => p.valor), eco.map(p => p.valor));
-  assert.equal(serieCurada('gasolina_extra').at(-1).valor, 3.08);
+  assert.equal(serieCurada('gasolina_extra').at(-1).valor, 3.081);
   assert.equal(serieCurada('gasolina_super').at(-1).valor, 4.7);
   assert.equal(serieCurada('inflacion').at(-1).valor, 2);
   const m = serieCurada('canasta_basica').map(p => p.fuente);
@@ -134,4 +134,20 @@ test('canasta: lee el costo en boletines del INEC (CFB y CFBC) y arma la direcci
   assert.equal(extraerCanastaBoletin('La Canasta Familiar Básica de Consumo (CFBC) se ubicó en USD 838,28 para el hogar de cuatro miembros').metodo, 'CFBC');
   assert.equal(extraerCanastaBoletin('texto sin canasta'), null);
   assert.equal(urlBoletin(2026, 11), 'https://www.ecuadorencifras.gob.ec/documentos/web-inec/Inflacion/2026/noviembre/BOLETIN_TECNICO_IPC_2026_11.pdf');
+});
+
+test('historial: el último punto de la curva es el valor vigente (no lecturas viejas del actualizador anterior)', () => {
+  const { construirSerie } = require('../src/historial');
+  const externos = serieCurada('gasolina_ecopais');
+  // filas que dejó el actualizador anterior: una por día, con el precio de noviembre, a las 06:15 locales
+  const viejas = ['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15'].map(d => ({ valor: '3.124', unidad: 'USD/galón', fuente: 'Precios.ec', registrado_en: `${d}T11:15:00Z` }));
+  const actual = { valor: '3.081', unidad: 'USD/galón', actualizado_en: '2026-12-15T19:00:00Z' };
+  const s = construirSerie({ filas: viejas, externos, actual, clave: 'gasolina_ecopais' });
+  assert.equal(s.at(-1).valor, 3.081, 'la curva termina en el valor actual');
+  assert.ok(!s.some(p => p.valor === 3.124 && Date.parse(p.registrado_en) >= Date.parse('2026-12-12T00:00:00Z')), 'sin lecturas viejas después del día 12');
+  // para indicadores no escalonados también manda el valor vigente aunque haya una fila del mismo día
+  const rp = construirSerie({ filas: [{ valor: '600', registrado_en: '2026-12-16T05:00:00Z' }], actual: { valor: '605.14', actualizado_en: '2026-12-16T17:00:00Z' }, clave: 'riesgo_pais' });
+  assert.equal(rp.at(-1).valor, 605.14); assert.equal(rp.length, 1);
+  // y nada puede ser más nuevo que el valor vigente
+  assert.equal(construirSerie({ filas: [{ valor: '9', registrado_en: '2026-12-20T00:00:00Z' }], actual: { valor: '5', actualizado_en: '2026-12-16T00:00:00Z' }, clave: 'riesgo_pais' }).at(-1).valor, 5);
 });

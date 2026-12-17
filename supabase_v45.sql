@@ -70,3 +70,11 @@ create table if not exists public.tablas_posiciones (
   actualizado_en timestamptz not null default now()
 );
 alter table public.tablas_posiciones enable row level security;   -- solo la lee/escribe el backend con la clave de servicio
+
+
+-- 8) (Opcional) Limpieza de lecturas viejas de combustibles. El código ya las ignora al dibujar la gráfica, así que NO es necesario.
+--    Si quieres quitarlas de la base: borra las lecturas diarias del actualizador anterior (las válidas se guardan siempre el día 12 a las 05:00 UTC).
+-- delete from public.indicadores_historial
+--  where clave in ('gasolina_extra','gasolina_ecopais','gasolina_super','diesel')
+--    and not (extract(day from registrado_en at time zone 'UTC') = 12 and extract(hour from registrado_en at time zone 'UTC') = 5
+--             and extract(minute from registrado_en at time zone 'UTC') = 0);

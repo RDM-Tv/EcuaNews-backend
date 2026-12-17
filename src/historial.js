@@ -33,8 +33,14 @@ async function seriePublicaWti(dias) {
   } catch (e) { return []; }
 }
 
-// Une filas propias + serie externa + valor vigente. Una sola lectura por día (gana la más reciente).
-function construirSerie({ filas = [], externos = [], actual = null }) {
+// Combustibles: su precio es un ESCALÓN que cambia el día 12 a las 00:00 de Ecuador (05:00 UTC). Las lecturas diarias que guardaba el actualizador
+// anterior (con el precio del periodo previo, a otras horas) no son válidas: solo se aceptan los puntos guardados exactamente al inicio de un periodo.
+const COMBUSTIBLES = new Set(['gasolina_extra', 'gasolina_ecopais', 'gasolina_super', 'diesel']);
+const esInicioDePeriodo = iso => { const d = new Date(iso); return d.getUTCDate() === 12 && d.getUTCHours() === 5 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0; };
+
+// Une filas propias + serie externa + valor vigente. Una sola lectura por día. El VALOR VIGENTE del indicador es siempre el último punto:
+// gana su día y se descarta cualquier punto posterior a él (no puede haber algo más nuevo que el valor actual).
+function construirSerie({ filas = [], externos = [], actual = null, clave = '' }) {
   const porDia = new Map();
   const poner = (f, prioridad) => {
     const t = Date.parse(f.registrado_en), v = Number(f.valor);
@@ -44,10 +50,15 @@ function construirSerie({ filas = [], externos = [], actual = null }) {
       porDia.set(dia, { t, prioridad, p: { valor: v, unidad: f.unidad || null, fuente: f.fuente || null, registrado_en: new Date(t).toISOString() } });
   };
   externos.forEach(f => poner(f, 1));
-  filas.forEach(f => poner(f, 2));                 // lo que EcuaNews registró manda sobre la serie externa
-  if (actual && actual.valor !== '' && actual.valor != null && actual.actualizado_en)
-    poner({ valor: actual.valor, unidad: actual.unidad, fuente: 'Valor vigente', registrado_en: actual.actualizado_en }, 0);
-  return [...porDia.values()].sort((a, b) => a.t - b.t).map(x => x.p);
+  (COMBUSTIBLES.has(clave) ? filas.filter(f => esInicioDePeriodo(f.registrado_en)) : filas).forEach(f => poner(f, 2));   // lo que EcuaNews registró manda sobre la serie externa
+  let limite = Infinity;
+  if (actual && actual.valor !== '' && actual.valor != null && actual.actualizado_en) {
+    const ta = Date.parse(actual.actualizado_en);
+    if (Number.isFinite(ta)) { limite = ta; poner({ valor: actual.valor, unidad: actual.unidad, fuente: 'Valor vigente', registrado_en: actual.actualizado_en }, 3); }
+  }
+  const serie = [...porDia.values()].filter(x => x.t <= limite).sort((a, b) => a.t - b.t).map(x => x.p);
+  // Si el valor vigente cayó el mismo día que otro punto, ese día queda con el vigente (prioridad 3); el resto del tramo ya no puede superarlo en el tiempo
+  return serie;
 }
 
 module.exports = { PERMITIDAS, parseFred, seriePublicaWti, construirSerie, claveHistorialValida };

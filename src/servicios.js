@@ -116,7 +116,7 @@ function registrarRutas(app) {
         else throw hist.error;
       }
       const externos = await serieExterna(clave, { dias, etiqueta: act.data?.etiqueta || '', unidad: act.data?.unidad || '' });
-      const puntos = construirSerie({ filas: hist.data || [], externos, actual: act.data || null });
+      const puntos = construirSerie({ filas: hist.data || [], externos, actual: act.data || null, clave });
       res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
       res.json({ ok: true, clave, dias, etiqueta: act.data?.etiqueta || clave, unidad: act.data?.unidad || puntos.at(-1)?.unidad || '', puntos, aviso,
         nota: externos.length ? ({ FRED: 'Serie diaria pública de FRED (Federal Reserve Bank of St. Louis)', 'Ministerio del Trabajo': 'Valores oficiales del Ministerio del Trabajo, vigentes cada 1 de enero' }[fuenteDe(externos)] || `Serie histórica pública de ${fuenteDe(externos)}`) + ' más los registros de EcuaNews.' : 'Registros guardados por EcuaNews en cada verificación; el histórico se acumula desde que se activó la migración.' });

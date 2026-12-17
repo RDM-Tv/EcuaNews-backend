@@ -159,3 +159,25 @@ test('puentes sociales: aplica vías gratuitas, valida usuarios y reactiva la fu
   assert.equal(r.ignoradas.length, 2);
   fs.unlinkSync(ruta);
 });
+
+test('servicios públicos: el filtro por ciudad reconoce etiqueta, cantón y texto', () => {
+  const { filtrarPorCiudad: filtrar } = require('../src/v45');
+  const items = [{ titular: 'Corte de agua en el sur', ciudad: 'quito', cantones: [] }, { titular: 'Sin luz en Manta', ciudad: 'nacional', cantones: ['Manta'] }, { titular: 'Apagón en Cuenca', ciudad: null, cantones: [] }, { titular: 'Lluvias en el país', ciudad: 'nacional', cantones: [] }];
+  assert.equal(filtrar(items, 'quito', 'Quito').length, 1);
+  assert.equal(filtrar(items, 'manta', 'Manta')[0].titular, 'Sin luz en Manta');
+  assert.equal(filtrar(items, 'cuenca', 'Cuenca')[0].titular, 'Apagón en Cuenca');
+  assert.equal(filtrar(items, '', '').length, 4);
+});
+
+test('servicios públicos: filtra por ciudad (campo ciudad, cantón detectado o texto)', () => {
+  const { filtrarPorCiudad } = require('../src/v45');
+  const items = [
+    { ciudad: 'quito', titular: 'x', cantones: [] },
+    { ciudad: 'nacional', titular: 'Municipio de Quito despliega tanqueros', cantones: [] },
+    { ciudad: 'nacional', titular: 'Corte de agua', cantones: ['Quito'] },
+    { ciudad: 'guayaquil', titular: 'Corte de luz en Guayaquil', cantones: ['Guayaquil'] },
+  ];
+  assert.equal(filtrarPorCiudad(items, 'quito', 'Quito').length, 3);
+  assert.equal(filtrarPorCiudad(items, '', 'Guayaquil').length, 1);
+  assert.equal(filtrarPorCiudad(items, '', '').length, 4, 'sin ciudad: todo el país');
+});
