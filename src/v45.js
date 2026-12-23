@@ -288,7 +288,7 @@ function registrarRutasAdmin(app, { getDiagnostico, getCircuitos }) {
     await seguro('fuentes_caidas', async () => {
       const d = getDiagnostico([]);
       const caidas = d.fuentes.filter(f => f.estado === 'falla');
-      return { total: caidas.length, pausadas: d.fuentes.filter(f => f.estado === 'pausada').length, causas_raiz: d.causas_raiz, circuitos: getCircuitos(),
+      return { total: caidas.length, pausadas: d.fuentes.filter(f => f.estado === 'pausada').length, pausa_automatica: d.fuentes.filter(f => f.estado === 'pausa_automatica').map(f => ({ id: f.id, nombre: f.nombre, categoria: f.categoria_error, http: f.http, fallos: f.fallos_consecutivos })), causas_raiz: d.causas_raiz, circuitos: getCircuitos(),
         items: caidas.slice(0, 40).map(f => ({ id: f.id, nombre: f.nombre, fallos: f.fallos_consecutivos, categoria: f.categoria_error, http: f.http, proveedor: f.proveedor })) };
     });
     await seguro('duplicados', async () => {

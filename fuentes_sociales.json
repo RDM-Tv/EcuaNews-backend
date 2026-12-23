@@ -1,5 +1,26 @@
 {
-  "_ayuda": "Completa solo las fuentes que quieras reactivar. 'x' = usuario de X sin @. 'feeds' = direcciones de feeds creados en servicios gratuitos. Ejemplo abajo (se ignora porque empieza con _).",
-  "_ejemplo": { "emergencias_ec": { "x": "usuario_de_x", "feeds": [] } },
-  "fuentes": {}
+  "_ayuda": "Completa solo las fuentes que quieras reactivar. 'x' = usuario de X sin @. 'feeds' = direcciones de feeds creados en servicios gratuitos (FetchRSS, PolitePol…). Las claves que empiezan con _ se ignoran.",
+  "_ejemplo": {
+    "emergencias_ec": {
+      "x": "usuario_de_x",
+      "feeds": []
+    }
+  },
+  "fuentes": {
+    "informanta": {
+      "feeds": [
+        "https://fetchrss.com/feed/1xfzoyFaEAWQ1xfzwLGOTBSF.rss"
+      ]
+    },
+    "noticiasmanta_fb": {
+      "feeds": [
+        "https://fetchrss.com/feed/1xfzoyFaEAWQ1xfzxTFbS17j.rss"
+      ]
+    },
+    "olamanta_fb": {
+      "feeds": [
+        "https://fetchrss.com/feed/1xfzoyFaEAWQ1xfzy357y1FD.rss"
+      ]
+    }
+  }
 }

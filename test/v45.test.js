@@ -181,3 +181,35 @@ test('servicios públicos: filtra por ciudad (campo ciudad, cantón detectado o 
   assert.equal(filtrarPorCiudad(items, '', 'Guayaquil').length, 1);
   assert.equal(filtrarPorCiudad(items, '', '').length, 4, 'sin ciudad: todo el país');
 });
+
+test('diagnóstico: una fuente con muchos fallos seguidos pasa a pausa automática (no a falla) y se explica', () => {
+  const feeds = [{ id: 'a', name: 'A', url: 'https://a.ec/feed', alt: [], activo: true }, { id: 'b', name: 'B', url: 'https://b.ec/feed', alt: [], activo: true }];
+  const estados = new Map([['a', { ok: false, fails: 21, error: 'directo: timeout of 25000ms exceeded' }], ['b', { ok: false, fails: 3, error: 'directo: timeout of 25000ms exceeded' }]]);
+  const d = construirDiagnostico({ feeds, estados, version: '4.5.0', ahora });
+  const por = Object.fromEntries(d.fuentes.map(f => [f.id, f]));
+  assert.equal(por.a.estado, 'pausa_automatica'); assert.equal(por.b.estado, 'falla');
+  assert.match(por.a.solucion_recomendada, /una vez al día/);
+  assert.match(aTexto(d), /EN PAUSA AUTOMÁTICA \(1\)/);
+  assert.equal(d.causas_raiz.length, 0, 'una pausa automática aislada no es causa raíz compartida');
+});
+
+test('Facebook (FetchRSS): el título usa la primera línea completa, sin adornos y sin gritar', () => {
+  const { tituloDeFacebook: t } = require('../src/fbtitulos');
+  assert.equal(t('#MANTA: *¡ATENCIÓN!', '#MANTA: *¡ATENCIÓN! SE FORMÓ UN SOCAVÓN EN EL BARRIO LA #LORENA<br>\n<br>\nSe alerta a los conductores'), 'Manta: ¡Atención! Se formó un socavón en el barrio la Lorena');
+  assert.equal(t('¡ASÍ AMANECIÓ UN TRAMO DE LA VÍA #MONTECRISTI–#PORTOVIEJO!', '¡ASÍ AMANECIÓ UN TRAMO DE LA VÍA #MONTECRISTI–#PORTOVIEJO!<br><br>La presencia de palizada'), '¡Así amaneció un tramo de la vía Montecristi–Portoviejo!');
+  assert.equal(t('#MANTA: 🔴 *¡ATENCIÓN!', '#MANTA: 🔴 *¡ATENCIÓN! SE DESBORDÓ EL RÍO BURRO EN EL BARRIO #JOCAY* 🌊<br><br>El río Burro'), 'Manta: ¡Atención! Se desbordó el río Burro en el barrio Jocay');
+  assert.equal(t('Alcaldía de Manta anuncia cierre de la vía', 'Alcaldía de Manta anuncia cierre de la vía<br>texto'), 'Alcaldía de Manta anuncia cierre de la vía', 'un título normal no se toca');
+});
+
+test('Facebook (FetchRSS): las cuatro páginas quedan activas y cada URL corresponde a su página', () => {
+  const { FEEDS } = require('../src/feeds.config');
+  const esperado = { informanta: '1xfzoyFaEAWQ1xfzwLGOTBSF', noticiasmanta_fb: '1xfzoyFaEAWQ1xfzxTFbS17j', olamanta_fb: '1xfzoyFaEAWQ1xfzy357y1FD', laprimicia_manta: '1xfzoyFaEAWQ1xg024Foq23X' };
+  for (const [id, code] of Object.entries(esperado)) { const f = FEEDS.find(x => x.id === id); assert.ok(f && f.activo, id); assert.equal(f.url, `https://fetchrss.com/feed/${code}.rss`, id); assert.equal(f.pausada, undefined); }
+  // el verificador de dueño reconoce el nombre del canal de FetchRSS y no mezcla páginas
+  const { verificarFacebook } = require('../src/verificar');
+  const canal = title => ({ title, description: '', link: '', items: [] });
+  assert.equal(verificarFacebook(FEEDS.find(f => f.id === 'informanta'), canal('InforManta on Facebook'), FEEDS).ok, true);
+  assert.equal(verificarFacebook(FEEDS.find(f => f.id === 'olamanta_fb'), canal('OlaManta on Facebook'), FEEDS).ok, true);
+  assert.equal(verificarFacebook(FEEDS.find(f => f.id === 'laprimicia_manta'), canal('La Primicia de Manta on Facebook'), FEEDS).ok, true);
+  assert.equal(verificarFacebook(FEEDS.find(f => f.id === 'informanta'), canal('OlaManta on Facebook'), FEEDS).ok, false, 'detecta una URL cruzada');
+});

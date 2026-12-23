@@ -19,8 +19,10 @@ const { construirDuenos, hostDesalineado, verificarFacebook } = require('./verif
 const { supabase } = require('./db');
 const { esGenerador, hostDe: hostProveedor, evaluarCircuitos, debeOmitir } = require('./proveedores');
 const bitacora = require('./bitacora');
+const { tituloDeFacebook } = require('./fbtitulos');
 const { construirDiagnostico } = require('./diagnostico');
 const VERSION = require('../package.json').version;
+const FALLOS_PAUSA_AUTOMATICA = 12;
 
 // Edad máxima de una nota al guardarla. Antes era 7 días fijos (y "se borraría en la limpieza"): desde la 4.5 nada se borra solo,
 // así que el límite solo evita traer notas viejísimas de portadas mal fechadas. Configurable con MAX_EDAD_INGESTA_DIAS (por defecto 30).
@@ -108,7 +110,10 @@ async function processFeed(feed) {
   }
 
   // Si una fuente lleva 8 fallos seguidos, se reintenta solo 1 de cada 8 ciclos (cada 2 horas)
-  if (prev.fails >= 8 && CICLO % 8 !== 0) { result.skipped = true; result.error = prev.error; return result; }
+  // Reintentos espaciados: tras 8 fallos seguidos, 1 de cada 8 ciclos (~2 h); tras 12 (~10 h) el sitio se considera bloqueado para el servidor y
+  // se prueba una vez al día. Se recupera solo en cuanto vuelve a responder. En el panel aparece como "pausa automática", no como falla.
+  if (prev.fails >= 12 && CICLO % 96 !== 0) { result.skipped = true; result.error = prev.error; return result; }
+  if (prev.fails >= 8 && prev.fails < 12 && CICLO % 8 !== 0) { result.skipped = true; result.error = prev.error; return result; }
 
   const intentosFallidos = [];
   try {
@@ -172,7 +177,7 @@ async function processFeed(feed) {
     const vistos = new Set();                                   // un mismo lote no puede traer dos veces la misma nota
 
     for (const item of items) {
-      const titulo = normalizarTitulo(limpiarTexto(item.title));
+      const titulo = normalizarTitulo(limpiarTexto(feed.fb ? tituloDeFacebook(item.title, item.content || item['content:encoded'] || item.summary || '') : item.title));   // Facebook: el título del feed es solo la 1.ª frase
       const link = urlSegura(enlaceDeItem(item));                // <link>, <guid> o la primera dirección del texto (nunca la del propio feed)
       if (!titulo || titulo.length < 10 || !link) {
         invalidas++;

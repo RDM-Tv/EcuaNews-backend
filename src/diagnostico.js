@@ -90,7 +90,7 @@ function filaFuente(feed, est, ciclo, circuitos, ahora) {
   if (feed.pausada) estado = 'pausada';
   else if (feed.activo === false) estado = 'inactiva';
   else if (feed.referencia) estado = 'portal_oficial';
-  else if (est && est.ok === false) estado = 'falla';
+  else if (est && est.ok === false) estado = (Number(est.fails) || 0) >= 12 ? 'pausa_automatica' : 'falla';
   else if (est && est.ok === true) estado = 'operativa';
   const prov = esGenerador(feed.url) ? hostDe(feed.url) : 'sitio propio';
   const circ = circuitos && circuitos.get && circuitos.get(hostDe(feed.url));
@@ -104,7 +104,7 @@ function filaFuente(feed, est, ciclo, circuitos, ahora) {
     ultimo_intento: est && est.ts ? new Date(est.ts).toISOString() : null,
     via_ultima_lectura: est ? est.via || '' : '',
     categoria_error: principal.categoria, http: principal.http || '',
-    causa_probable: estado === 'falla' ? cat.causa : '', solucion_recomendada: estado === 'falla' ? cat.solucion : '',
+    causa_probable: estado === 'falla' || estado === 'pausa_automatica' ? cat.causa : '', solucion_recomendada: estado === 'pausa_automatica' ? `Pausa automática: el sitio no responde o bloquea al servidor desde hace muchos ciclos; se reintenta una vez al día y se reactiva sola. ${cat.solucion}` : estado === 'falla' ? cat.solucion : '',
     intentos,
     error_crudo: est && est.error ? String(est.error).slice(0, 1200) : '',
     url_principal: feed.url || '', urls_alternas: (feed.alt || []).slice(), respaldo_bing: !!feed.bing, respaldo_html: !!feed.html,
@@ -149,7 +149,7 @@ function construirDiagnostico({ feeds = [], estados = new Map(), ciclos = [], ci
   for (const f of filas) conteo[f.estado] = (conteo[f.estado] || 0) + 1;
   const porCategoria = {};
   for (const f of filas.filter(x => x.estado === 'falla')) porCategoria[f.categoria_error] = (porCategoria[f.categoria_error] || 0) + 1;
-  const ordenEstado = { falla: 0, sin_datos: 1, operativa: 2, portal_oficial: 3, pausada: 4, inactiva: 5 };
+  const ordenEstado = { falla: 0, pausa_automatica: 1, sin_datos: 2, operativa: 3, portal_oficial: 4, pausada: 5, inactiva: 6 };
   filas.sort((a, b) => (ordenEstado[a.estado] - ordenEstado[b.estado]) || a.nombre.localeCompare(b.nombre, 'es'));
   return {
     version_plataforma: version, generado_en: new Date(ahora).toISOString(), total: filas.length,
@@ -197,6 +197,10 @@ function aTexto(d) {
     L.push(`  URL: ${f.url_principal}`);
     L.push('');
   }
+  const auto = d.fuentes.filter(f => f.estado === 'pausa_automatica');
+  L.push(`══ EN PAUSA AUTOMÁTICA (${auto.length}) — se reintentan una vez al día ══`);
+  auto.forEach(f => L.push(`- ${f.nombre} [${f.id}] · ${f.categoria_error.replace(/_/g, ' ')}${f.http ? ' (HTTP ' + f.http + ')' : ''} · ${f.fallos_consecutivos} fallos seguidos · ${f.url_principal}`));
+  L.push('');
   const pausadas = d.fuentes.filter(f => f.estado === 'pausada' || f.estado === 'inactiva');
   L.push(`══ FUENTES PAUSADAS O INACTIVAS (${pausadas.length}) ══`);
   pausadas.forEach(f => L.push(`- ${f.nombre} [${f.id}] (${f.estado}): ${f.pausada_motivo || 'desactivada en feeds.config.js'}`));

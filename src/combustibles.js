@@ -7,6 +7,7 @@
 // (3) se valida contra la banda (+5 % / −10 % mensual) y se exige coincidencia de 2 fuentes; (4) el dato queda marcado con su vigencia, y si pasa
 // el día 12 sin verificar el nuevo precio, el indicador aparece como DESACTUALIZADO en lugar de aparentar estar vigente.
 const bitacora = require('./bitacora');
+const { serieCurada } = require('./serie_curada');
 
 const CLAVES = ['gasolina_extra', 'gasolina_ecopais', 'diesel', 'gasolina_super'];
 const EN_BANDA = new Set(['gasolina_extra', 'gasolina_ecopais', 'diesel']);
@@ -65,22 +66,32 @@ function enBandaOk(clave, previo, nuevo) {
 }
 const r2 = v => Math.round(v * 100) / 100;
 
-// candidatos: [{ fuente, prioridad (1 oficial, 2 página de precios, 3 prensa), valor }]
-function decidirPrecio({ clave, previo, candidatos, horasDesdePeriodo }) {
-  const validos = (candidatos || []).filter(c => enRango(c.valor) && enBandaOk(clave, previo, c.valor));
-  if (!validos.length) return { aceptar: false, motivo: candidatos && candidatos.length ? 'Los valores leídos quedan fuera de lo plausible (banda o rango); se conserva el anterior.' : 'No hay valores nuevos publicados todavía.' };
+// candidatos: [{ fuente, prioridad (1 verificado/oficial, 2 página de precios, 3 prensa), valor }]
+// Reglas para NO retroceder (v4.5.3): una página de precios que se queda con el valor del periodo anterior no puede pisar un precio ya confirmado.
+//  · Si el periodo YA está verificado: el valor anterior (anterior) se descarta, y solo cambia con 2+ fuentes que coincidan o con una fuente verificada (prioridad 1).
+//  · Si el periodo aún NO está verificado: un valor igual al del periodo anterior solo vale con 2+ fuentes o después de 72 h (el precio pudo no cambiar).
+function decidirPrecio({ clave, previo, candidatos, horasDesdePeriodo, yaVerificado = false, anterior = null }) {
+  let validos = (candidatos || []).filter(c => enRango(c.valor) && enBandaOk(clave, previo, c.valor));
+  if (yaVerificado && Number.isFinite(Number(anterior)) && r2(anterior) !== r2(previo)) validos = validos.filter(c => r2(c.valor) !== r2(anterior));
+  if (!validos.length) return { aceptar: false, motivo: candidatos && candidatos.length ? 'Los valores leídos son inválidos, quedan fuera de la banda o repiten el precio del periodo anterior; se conserva el actual.' : 'No hay valores nuevos publicados todavía.' };
   const grupos = new Map();
   for (const c of validos) { const k = r2(c.valor); const g = grupos.get(k) || { valor: c.valor, fuentes: new Set(), prioridad: 9, dec: 0 }; g.fuentes.add(c.fuente); g.prioridad = Math.min(g.prioridad, c.prioridad); const dec = (String(c.valor).split('.')[1] || '').length; if (dec > g.dec) { g.dec = dec; g.valor = c.valor; } grupos.set(k, g); }
   const orden = [...grupos.values()].sort((a, b) => b.fuentes.size - a.fuentes.size || a.prioridad - b.prioridad);
   const g = orden[0];
   if (orden.length > 1 && orden[1].fuentes.size === g.fuentes.size && orden[1].prioridad === g.prioridad) return { aceptar: false, motivo: 'Las fuentes discrepan entre sí; se espera confirmación.' };
-  if (g.fuentes.size >= 2) return { aceptar: true, valor: g.valor, fuentes: [...g.fuentes], motivo: 'Confirmado por varias fuentes' };
-  if (g.prioridad <= 2) return { aceptar: true, valor: g.valor, fuentes: [...g.fuentes], motivo: 'Fuente de precios dentro de lo plausible' };
-  if (horasDesdePeriodo >= 24) return { aceptar: true, valor: g.valor, fuentes: [...g.fuentes], motivo: 'Una sola fuente de prensa, dentro de la banda y tras 24 h del inicio del periodo' };
+  const igualAlActual = r2(g.valor) === r2(previo);
+  const ok = (motivo) => ({ aceptar: true, valor: g.valor, fuentes: [...g.fuentes], motivo });
+  if (g.prioridad === 1) return ok('Serie verificada');
+  if (g.fuentes.size >= 2) return ok('Confirmado por varias fuentes');
+  if (yaVerificado && !igualAlActual) return { aceptar: false, motivo: 'Ya hay un precio verificado para este periodo; un cambio exige 2 fuentes que coincidan.' };
+  if (!yaVerificado && igualAlActual && horasDesdePeriodo < 72) return { aceptar: false, motivo: 'Solo una fuente repite el precio anterior; se espera confirmación (el nuevo precio rige desde el día 12).' };
+  if (g.prioridad <= 2) return ok('Fuente de precios dentro de lo plausible');
+  if (horasDesdePeriodo >= 24) return ok('Una sola fuente de prensa, dentro de la banda y tras 24 h del inicio del periodo');
   return { aceptar: false, motivo: 'Solo una fuente de prensa; se espera una segunda o que pasen 24 h.' };
 }
 
 const vigenciaDe = nota => (/Vigencia desde:\s*(\d{4}-\d{2}-\d{2})/.exec(String(nota || '')) || [])[1] || null;
+const anteriorDe = nota => { const m = /Anterior:\s*(\d+(?:\.\d+)?)/.exec(String(nota || '')); return m ? Number(m[1]) : null; };
 
 // ── Orquestador (con E/S) ──
 async function actualizarCombustibles({ supabase, pagina, extraerCombustible, urlPrecios, ahora = Date.now() }) {
@@ -98,37 +109,43 @@ async function actualizarCombustibles({ supabase, pagina, extraerCombustible, ur
   } catch (e) { bitacora.registrar('aviso', 'indicadores', 'Precios.ec no respondió: ' + String(e.message).slice(0, 100)); }
   // 2) la prensa que EcuaNews ya recopila (comunicados y notas sobre el ajuste del día 12)
   try {
-    const desde = new Date(ahora - 8 * 864e5).toISOString();
+    const desde = new Date(Math.min(per.desdeMs - 2 * 864e5, ahora - 8 * 864e5)).toISOString();   // desde dos días antes del periodo: ahí están los anuncios del ajuste
     const { data } = await supabase.from('noticias').select('titulo,resumen,fuente_id,fuente_nombre,publicado_en').gte('publicado_en', desde)
-      .or('titulo.ilike.%gasolina%,titulo.ilike.%diesel%,titulo.ilike.%di_sel%,titulo.ilike.%combustible%').order('publicado_en', { ascending: false }).limit(250);
+      .or('titulo.ilike.%gasolina%,titulo.ilike.%diesel%,titulo.ilike.%di_sel%,titulo.ilike.%combustible%').order('publicado_en', { ascending: false }).limit(500);
     for (const n of data || []) {
       const p = extraerPreciosTexto(`${n.titulo}. ${n.resumen || ''}`);
       for (const [k, v] of Object.entries(p)) cand[k].push({ fuente: n.fuente_id || n.fuente_nombre, prioridad: 3, valor: v });
     }
   } catch (e) { /* la prensa es un apoyo; si falla, se sigue con las otras fuentes */ }
 
+  // 3) serie verificada del repositorio (si ya se cargó el precio de este periodo): sirve de ancla y de autocorrección
+  for (const k of CLAVES) { const p = serieCurada(k).find(x => Date.parse(x.registrado_en) === per.desdeMs); if (p) cand[k].push({ fuente: 'Serie verificada', prioridad: 1, valor: Number(p.valor) }); }
+
   for (const clave of CLAVES) {
     const fila = actual[clave] || {}, previo = Number(fila.valor);
     const vig = vigenciaDe(fila.nota);
     const yaVerificado = vig === per.desde;
-    const d = decidirPrecio({ clave, previo, candidatos: cand[clave], horasDesdePeriodo: per.horasDesde });
+    const anterior = anteriorDe(fila.nota);
+    const d = decidirPrecio({ clave, previo, candidatos: cand[clave], horasDesdePeriodo: per.horasDesde, yaVerificado, anterior });
     if (!d.aceptar) {
       if (!yaVerificado && per.horasDesde > 12) bitacora.registrar('aviso', 'indicadores', `${clave}: el periodo ${per.desde} ya empezó y aún no se verificó el nuevo precio (${d.motivo})`);
       resultados.push({ clave, ok: false, motivo: yaVerificado ? 'Ya verificado para este periodo.' : d.motivo });
       continue;
     }
     if (yaVerificado && Number(d.valor) === previo) { resultados.push({ clave, ok: true, valor: String(d.valor), sinCambio: true }); continue; }
-    const nota = `${d.fuentes.join(' + ')} · Vigencia desde: ${per.desde} hasta ${per.hasta} · Verificado: ${new Date(ahora).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })} · ${d.motivo}`;
+    const ant = yaVerificado ? (anterior ?? previo) : previo;   // precio del periodo anterior: sirve para no volver a él
+    const nota = `${d.fuentes.join(' + ')} · Vigencia desde: ${per.desde} hasta ${per.hasta} · Anterior: ${Number.isFinite(ant) ? ant : '—'} · Verificado: ${new Date(ahora).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })} · ${d.motivo}`;
     const registrado = new Date(per.desdeMs).toISOString(), actualizado = new Date(ahora).toISOString();
     const up = await supabase.from('indicadores').update({ valor: String(d.valor), unidad: UNIDAD, nota, actualizado_en: actualizado }).eq('clave', clave);
     if (up.error) throw up.error;
     // Historial: un punto por periodo, en la fecha en que empezó a regir (así la gráfica muestra el escalón en el día correcto)
-    const ex = await supabase.from('indicadores_historial').select('clave').eq('clave', clave).eq('registrado_en', registrado).limit(1);
+    const ex = await supabase.from('indicadores_historial').select('clave,valor').eq('clave', clave).eq('registrado_en', registrado).limit(1);
     if (!ex.error && !(ex.data || []).length) await supabase.from('indicadores_historial').insert({ clave, valor: String(d.valor), unidad: UNIDAD, fuente: d.fuentes.join(' + '), registrado_en: registrado });
+    else if (!ex.error && Number(ex.data[0].valor) !== Number(d.valor)) await supabase.from('indicadores_historial').update({ valor: String(d.valor), fuente: d.fuentes.join(' + ') }).eq('clave', clave).eq('registrado_en', registrado);   // corrige un punto erróneo del mismo periodo
     bitacora.registrar('info', 'indicadores', `${clave}: ${previo || '—'} → ${d.valor} (vigente desde ${per.desde}; ${d.motivo})`);
     resultados.push({ clave, ok: true, valor: String(d.valor), anterior: previo || null });
   }
   return resultados;
 }
 
-module.exports = { CLAVES, periodoVigente, extraerPreciosTexto, enBandaOk, decidirPrecio, vigenciaDe, actualizarCombustibles };
+module.exports = { CLAVES, periodoVigente, extraerPreciosTexto, enBandaOk, decidirPrecio, vigenciaDe, anteriorDe, actualizarCombustibles };

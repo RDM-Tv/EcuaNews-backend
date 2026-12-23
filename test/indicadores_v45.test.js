@@ -59,7 +59,7 @@ test('frescura: un combustible NO está vigente si pasó el día 12 sin verifica
 });
 
 // Supabase de mentira que registra lo escrito
-function fakeSupabase({ filas, noticias }) {
+function fakeSupabase({ filas, noticias, historial = [] }) {
   const log = { updates: [], inserts: [] };
   const from = tabla => {
     const q = { tabla, filtros: {}, op: 'select' };
@@ -69,10 +69,10 @@ function fakeSupabase({ filas, noticias }) {
       update(v) { q.op = 'update'; q.vals = v; return api; },
       insert(v) { log.inserts.push({ tabla, ...v }); return Promise.resolve({ error: null }); },
       then(res) {
-        if (q.op === 'update') { log.updates.push({ clave: q.filtros.clave, ...q.vals }); return Promise.resolve({ error: null }).then(res); }
+        if (q.op === 'update') { log.updates.push({ tabla, clave: q.filtros.clave, ...q.vals }); return Promise.resolve({ error: null }).then(res); }
         if (tabla === 'indicadores') return Promise.resolve({ data: filas, error: null }).then(res);
         if (tabla === 'noticias') return Promise.resolve({ data: noticias, error: null }).then(res);
-        return Promise.resolve({ data: [], error: null }).then(res);   // indicadores_historial: nada previo
+        return Promise.resolve({ data: historial.filter(h => h.clave === q.filtros.clave && h.registrado_en === q.filtros.registrado_en), error: null }).then(res);
       },
     };
     return api;
@@ -96,8 +96,8 @@ test('combustibles: tras el día 12 actualiza solo con la prensa recopilada y gu
   const sb = fakeSupabase({ filas, noticias });
   const r = await C.actualizarCombustibles({ supabase: sb, pagina: async () => { throw new Error('precios.ec caído'); }, extraerCombustible: () => null, urlPrecios: 'x', ahora: AHORA });
   const por = Object.fromEntries(r.map(x => [x.clave, x]));
-  assert.equal(por.gasolina_extra.valor, '3.08'); assert.equal(por.diesel.valor, '3.02'); assert.equal(por.gasolina_super.valor, '4.7');
-  const up = Object.fromEntries(sb.log.updates.map(u => [u.clave, u]));
+  assert.equal(por.gasolina_extra.valor, '3.081'); assert.equal(por.diesel.valor, '3.019'); assert.equal(por.gasolina_super.valor, '4.7');   // el valor con más decimales de las fuentes que coinciden
+  const up = Object.fromEntries(sb.log.updates.filter(u => u.tabla === 'indicadores').map(u => [u.clave, u]));
   assert.match(up.gasolina_extra.nota, /Vigencia desde: 2026-12-12 hasta 2027-01-11/);
   const h = sb.log.inserts.filter(i => i.tabla === 'indicadores_historial' && i.clave === 'gasolina_extra');
   assert.equal(h.length, 1); assert.equal(h[0].registrado_en, '2026-12-12T05:00:00.000Z');
@@ -150,4 +150,78 @@ test('historial: el último punto de la curva es el valor vigente (no lecturas v
   assert.equal(rp.at(-1).valor, 605.14); assert.equal(rp.length, 1);
   // y nada puede ser más nuevo que el valor vigente
   assert.equal(construirSerie({ filas: [{ valor: '9', registrado_en: '2026-12-20T00:00:00Z' }], actual: { valor: '5', actualizado_en: '2026-12-16T00:00:00Z' }, clave: 'riesgo_pais' }).at(-1).valor, 5);
+});
+
+
+const PRENSA_DIC = [
+  { titulo: 'Extra, Ecopaís y diésel bajan desde el 12 de diciembre', resumen: 'La gasolina Extra y Ecopaís costará USD 3,081. El diésel prémium costará USD 3,019.', fuente_id: 'elmercurio' },
+  { titulo: 'Precio de la gasolina desde el 12 de diciembre', resumen: 'Gasolina Extra: pasará de USD 3,124 a USD 3,081. Diésel prémium: de USD 3,063 a USD 3,019.', fuente_id: 'teleamazonas' },
+];
+const sinPrecios = async () => { throw new Error('precios.ec caído'); };
+const precioViejo = async () => 'x';   // se usa con extraerCombustible que devuelve el precio anterior (página atrasada)
+
+test('combustibles (regresión 22-dic): una página de precios atrasada NO pisa un precio ya confirmado en el periodo', async () => {
+  const filas = ['gasolina_extra', 'gasolina_ecopais'].map(clave => ({ clave, valor: '3.081', nota: 'a + b · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Anterior: 3.124 · Verificado: 15/12/2026', actualizado_en: '2026-12-15T10:00:00Z' }));
+  const sb = fakeSupabase({ filas, noticias: [] });   // la prensa de ese día ya no está en la ventana; solo precios.ec, que sigue en 3,124
+  const r = await C.actualizarCombustibles({ supabase: sb, pagina: precioViejo, extraerCombustible: () => 3.124, urlPrecios: 'x', ahora: Date.parse('2026-12-22T15:00:00Z') });
+  const ex = r.find(x => x.clave === 'gasolina_extra');
+  assert.ok(ex.ok === false || ex.sinCambio, 'no debe cambiar'); assert.equal(sb.log.updates.filter(u => u.tabla === 'indicadores' && u.clave === 'gasolina_extra' && u.valor === '3.124').length, 0, 'jamás escribe el precio viejo');
+});
+
+test('combustibles (regresión 22-dic): si ya se escribió el precio viejo, el sistema se corrige solo con la serie verificada y la prensa', async () => {
+  const filas = [{ clave: 'gasolina_extra', valor: '3.124', nota: 'Precios.ec · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Fuente de precios dentro de lo plausible', actualizado_en: '2026-12-21T10:00:00Z' }];
+  const historial = [{ clave: 'gasolina_extra', valor: '3.124', registrado_en: '2026-12-12T05:00:00.000Z' }];
+  const sb = fakeSupabase({ filas, noticias: PRENSA_DIC, historial });
+  const r = await C.actualizarCombustibles({ supabase: sb, pagina: precioViejo, extraerCombustible: () => 3.124, urlPrecios: 'x', ahora: Date.parse('2026-12-22T15:00:00Z') });
+  assert.equal(r.find(x => x.clave === 'gasolina_extra').valor, '3.081');
+  const u = sb.log.updates.find(x => x.tabla === 'indicadores' && x.clave === 'gasolina_extra');
+  assert.equal(u.valor, '3.081'); assert.match(u.nota, /Anterior: 3\.124/);
+  const h = sb.log.updates.find(x => x.tabla === 'indicadores_historial');
+  assert.ok(h && h.valor === '3.081', 'también corrige el punto equivocado del historial');
+});
+
+test('combustibles: al empezar un periodo, una página que repite el precio anterior no cuenta hasta tener confirmación', () => {
+  const base = { clave: 'gasolina_extra', previo: 3.124, anterior: null, yaVerificado: false };
+  const stale = [{ fuente: 'Precios.ec', prioridad: 2, valor: 3.124 }];
+  assert.equal(C.decidirPrecio({ ...base, candidatos: stale, horasDesdePeriodo: 6 }).aceptar, false);
+  assert.equal(C.decidirPrecio({ ...base, candidatos: stale, horasDesdePeriodo: 80 }).aceptar, true, 'tras 72 h se asume que el precio no cambió');
+  assert.equal(C.decidirPrecio({ ...base, candidatos: [...stale, { fuente: 'primicias', prioridad: 3, valor: 3.081 }, { fuente: 'eluniverso', prioridad: 3, valor: 3.081 }], horasDesdePeriodo: 6 }).valor, 3.081);
+  // ya verificado: solo 2+ fuentes o una verificada cambian el valor
+  const v = { clave: 'gasolina_extra', previo: 3.081, anterior: 3.124, yaVerificado: true, horasDesdePeriodo: 200 };
+  assert.equal(C.decidirPrecio({ ...v, candidatos: stale }).aceptar, false);
+  assert.equal(C.decidirPrecio({ ...v, candidatos: [{ fuente: 'x', prioridad: 3, valor: 3.1 }] }).aceptar, false);
+  assert.equal(C.decidirPrecio({ ...v, candidatos: [{ fuente: 'a', prioridad: 3, valor: 3.09 }, { fuente: 'b', prioridad: 3, valor: 3.09 }] }).aceptar, true);
+});
+
+
+test('combustibles: una página de precios atrasada NO puede devolver el precio al del periodo anterior', async () => {
+  const AHORA22 = Date.parse('2026-12-22T15:00:00Z');   // 10 días después del ajuste: ya no hay notas de prensa recientes en la ventana
+  const filas = [
+    { clave: 'gasolina_extra', valor: '3.081', nota: 'eluniverso + elmercurio · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Anterior: 3.124', actualizado_en: '2026-12-15T10:00:00Z' },
+    { clave: 'gasolina_ecopais', valor: '3.081', nota: 'x · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Anterior: 3.124', actualizado_en: '2026-12-15T10:00:00Z' },
+    { clave: 'diesel', valor: '3.019', nota: 'x · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Anterior: 3.063', actualizado_en: '2026-12-15T10:00:00Z' },
+    { clave: 'gasolina_super', valor: '4.7', nota: 'x · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Anterior: 5.45', actualizado_en: '2026-12-15T10:00:00Z' },
+  ];
+  const sb = fakeSupabase({ filas, noticias: [] });
+  const textoViejo = 'Gasolina Extra 3.124 Gasolina Ecopaís 3.124 Diésel Premium 3.063 Gasolina Súper 5.45';
+  const viejo = (t, nombre) => ({ 'Gasolina Extra': 3.124, 'Gasolina Ecopaís': 3.124, 'Diésel Premium': 3.063, 'Gasolina Súper': 5.45 }[nombre]);
+  const r = await C.actualizarCombustibles({ supabase: sb, pagina: async () => textoViejo, extraerCombustible: viejo, urlPrecios: 'x', ahora: AHORA22 });
+  assert.equal(sb.log.updates.length, 0, 'no se escribió nada: se conservan los precios vigentes');
+  assert.ok(r.every(x => x.ok !== false || /verificado|Ya/i.test(x.motivo || '') || x.sinCambio !== undefined || x.ok === true));
+});
+
+test('combustibles: se autocorrige si un valor erróneo ya quedó marcado como verificado', async () => {
+  const filas = [{ clave: 'gasolina_extra', valor: '3.124', nota: 'Precios.ec · Vigencia desde: 2026-12-12 hasta 2027-01-11 · Fuente de precios dentro de lo plausible', actualizado_en: '2026-12-21T10:00:00Z' }];
+  const sb = fakeSupabase({ filas, noticias: [] });
+  const r = await C.actualizarCombustibles({ supabase: sb, pagina: async () => 'x', extraerCombustible: () => 3.124, urlPrecios: 'x', ahora: Date.parse('2026-12-22T15:00:00Z') });
+  const e = r.find(x => x.clave === 'gasolina_extra');
+  assert.equal(e.valor, '3.081', 'la serie verificada (prioridad 1) corrige la lectura atrasada');
+  assert.match(sb.log.updates.find(u => u.clave === 'gasolina_extra').nota, /Anterior: 3\.124/);
+});
+
+test('combustibles: al empezar un periodo, una sola página que repite el precio viejo no lo "verifica"', () => {
+  const base = { clave: 'gasolina_extra', previo: 3.081, candidatos: [{ fuente: 'Precios.ec', prioridad: 2, valor: 3.081 }] };
+  assert.equal(C.decidirPrecio({ ...base, horasDesdePeriodo: 6 }).aceptar, false, 'a las 6 h: se espera');
+  assert.equal(C.decidirPrecio({ ...base, horasDesdePeriodo: 80 }).aceptar, true, 'a las 80 h: el precio pudo no cambiar');
+  assert.equal(C.decidirPrecio({ ...base, horasDesdePeriodo: 6, candidatos: [{ fuente: 'a', prioridad: 3, valor: 3.081 }, { fuente: 'b', prioridad: 3, valor: 3.081 }] }).aceptar, true, 'dos fuentes que coinciden sí');
 });

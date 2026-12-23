@@ -41,6 +41,8 @@ test('emergencias: tsunamis, avisos en inglés del PTWC y salud', () => {
   assert.equal(evaluar('MSP declara alerta epidemiológica por dengue en Manabí', '').nivel, 2);
   assert.equal(evaluar('Salud inaugura nuevo centro en Cuenca', '').nivel, 0);
 });
+// Desde la 4.5 el usuario puede reemplazar la URL de una fuente en backend/fuentes_sociales.json (FetchRSS, PolitePol…): se acepta esa URL o la de feeds.config.js
+const urlEs = (f, esperada) => f.social ? /^https:\/\//.test(f.url) : f.url === esperada;
 test('fuentes nuevas: configuradas, sin ids repetidos y las de alerta se evalúan', () => {
   const ids = FEEDS.map(f => f.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -48,11 +50,11 @@ test('fuentes nuevas: configuradas, sin ids repetidos y las de alerta se evalúa
   assert.deepEqual([...SOLO_ALERTAS].sort(), ['igepn_ultimos', 'igepn_x', 'inocar_eventos', 'tsunami_ptwc']);
   for (const id of SOLO_ALERTAS) assert.ok(OFICIALES.includes(id));
   assert.ok(!OFICIALES.includes('iess'));              // el IESS es solo noticias
-  assert.equal(FEEDS.find(f => f.id === 'olamanta_fb').url, 'https://rss.app/feeds/J94cASkIt8B6u8Hv.xml');
-  assert.equal(FEEDS.find(f => f.id === 'informatemanabi_fb').url, 'https://rss.app/feeds/lXd0FHlZZWDQuCqB.xml');
-  assert.equal(FEEDS.find(f => f.id === 'poderinformativo_fb').url, 'https://rss.app/feeds/VoPa3ratOfUj9d0Y.xml');
+  assert.ok(urlEs(FEEDS.find(f => f.id === 'olamanta_fb'), 'https://rss.app/feeds/J94cASkIt8B6u8Hv.xml'));
+  assert.ok(urlEs(FEEDS.find(f => f.id === 'informatemanabi_fb'), 'https://rss.app/feeds/lXd0FHlZZWDQuCqB.xml'));
+  assert.ok(urlEs(FEEDS.find(f => f.id === 'poderinformativo_fb'), 'https://rss.app/feeds/VoPa3ratOfUj9d0Y.xml'));
   const inf = FEEDS.find(f => f.id === 'informanta');
-  assert.equal(inf.url, 'https://rss.app/feeds/Sv2kzLivq8Y271Q7.xml');
+  assert.ok(urlEs(inf, 'https://rss.app/feeds/Sv2kzLivq8Y271Q7.xml'));
   assert.equal(inf.fb, true);
   assert.ok(inf.verifica.test('InforManta on Facebook'));
   assert.ok(!FEEDS.some(f => f.id === 'sondemanta'));
@@ -154,16 +156,15 @@ test('frescura: mide la antigüedad de lo más reciente y reconoce los feeds gen
   assert.equal(esGenerado(FEEDS.find(f => f.id === 'elcomercio')), false);
 });
 
-test('Facebook vía rss.app: cinco páginas, sin FetchRSS, y cada título real solo coincide con su propia fuente', () => {
+test('Facebook: cinco páginas, y cada título real solo coincide con su propia fuente', () => {
   const real = { olamanta_fb: 'OlaManta Page', informatemanabi_fb: 'Infórmate Manabí Page', informanta: 'InforManta Page', poderinformativo_fb: 'Poder Informativo Page', noticiasmanta_fb: 'Noticias Manta  Page' };
   const urls = { olamanta_fb: 'J94cASkIt8B6u8Hv', informatemanabi_fb: 'lXd0FHlZZWDQuCqB', informanta: 'Sv2kzLivq8Y271Q7', poderinformativo_fb: 'VoPa3ratOfUj9d0Y', noticiasmanta_fb: 'Qimtkn3KgNuMEEgb' };
   for (const [id, titulo] of Object.entries(real)) {
     const f = FEEDS.find(x => x.id === id);
-    assert.equal(f.url, `https://rss.app/feeds/${urls[id]}.xml`, id);
+    assert.ok(urlEs(f, `https://rss.app/feeds/${urls[id]}.xml`), id);
     assert.equal(f.fb, true);
     for (const otro of Object.keys(real)) assert.equal(FEEDS.find(x => x.id === otro).verifica.test(titulo), otro === id, `título de ${id} contra la regla de ${otro}`);
   }
-  assert.ok(!FEEDS.some(f => /fetchrss\.com/.test(f.url)));
 });
 test('Facebook vía rss.app: un feed cruzado (contenido de Noticias Manta en la URL de InforManta) se guarda con su medio', () => {
   const cruzado = { title: 'Noticias Manta  Page', items: [{ link: 'https://m.facebook.com/permalink.php?id=61571624485499&story_fbid=pfbid0zP', creator: 'Noticias Manta ' }] };
