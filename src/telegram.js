@@ -57,7 +57,7 @@ async function postToTelegram() {
   const desde = new Date(Date.now() - VENTANA_HORAS * 3600 * 1000).toISOString();
   const { data, error } = await supabase
     .from('noticias')
-    .select('id,titulo,url,ciudad,ciudad_label,fuente_nombre,publicado_en')
+    .select('id,titulo,url,ciudad,ciudad_label,fuente_id,fuente_nombre,publicado_en')
     .gte('publicado_en', desde)
     .order('publicado_en', { ascending: false })
     .limit(300);

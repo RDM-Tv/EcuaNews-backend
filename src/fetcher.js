@@ -4,6 +4,7 @@ const { FEEDS } = require('./feeds.config');
 const { detectCity, detectCategory, cityLabel } = require('./classifier');
 const { fetchAllYoutube, YOUTUBE_CHANNELS } = require('./youtube');
 const { postToTelegram } = require('./telegram');
+const { postToFacebook } = require('./facebook');
 const { enviarAlertasUrgentes } = require('./push');
 
 const { fetchFeed, bingUrl, bingReal, bingImg } = require('./http');
@@ -302,6 +303,7 @@ async function fetchAllInterno() {
 
   // ── 3. Limpieza ─────────────────────────────────────────────────
   await postToTelegram().catch(e => console.error('Telegram:', e.message));
+  await postToFacebook().catch(e => console.error('Facebook:', e.message));
   await enviarAlertasUrgentes().catch(e => console.error('Push:', e.message));
 
   await eliminarDuplicados(supabase).catch(e => console.error('Duplicados:', e.message));
